@@ -140,6 +140,29 @@ local found=inbound()
 check(found[1100000],'multi-zone chain start included')
 same(found[1100000].route.destination,1100002,'chain reaches destination quest')
 same(found[1100000].route.hops,2,'chain step count')
+same(found[1100000].detour.count,1,'detour counts destination descendants only')
+same(found[1100010].detour.count,1,'direct delivery includes pickup itself once')
+same(found[1100000].groups[1].zone,10,'pickup group keeps canonical zone without coordinates')
+same(found[1100000].groups[1].giver,'Lowland Giver','pickup group keeps structured giver')
+local rewardReads=0
+Q.Rewards={Read=function(id,refresh)
+    check(not refresh,'detour never requests client reward reads')
+    rewardReads=rewardReads+1
+    return {items={{name='Known sword'}},choices={{name='Known shield'}},reputation={},xp=500}
+end}
+P.records[1100001].minimum=35
+local summary=P.Detour(1100000,20)
+same(summary.minimum,35,'detour level includes intermediate quests outside destination')
+same(rewardReads,1,'reward highlights only read relevant destination steps')
+check(summary.rewards[1]:find('Destination Work - Item: Known sword',1,true),'reward example identifies owning quest')
+check(summary.rewards[2]:find('Choice: Known shield',1,true),'reward examples distinguish choices')
+Q.Rewards.values={[1100002]={items={{name='Newly cached reward'}},choices={},reputation={}}}
+Q.Rewards.Read=function() error('cached summary must not load rewards') end
+P.DetourRewards(summary,nil,true)
+check(summary.rewards[1]:find('Newly cached reward',1,true),'returning from chain can show newly cached item without requests')
+P.records[1100001].minimum=1
+Q.Rewards=nil
+same(P.Detour(1100016,20).count,1,'cyclic detour counts unique destination quests')
 check(found[1100010],'direct outside delivery included')
 same(found[1100010].route.reason,'turn-in','turn-in evidence')
 check(found[1100012],'optional breadcrumb included')
@@ -166,7 +189,7 @@ local crumbChain=P.Chain(1100012)
 check(crumbChain[1].optional,'breadcrumb explicitly labeled optional')
 same(P.Query('chain','1100000',30).kind,'chain','chain preview is an on-demand cached query kind')
 T.completed[1100000]=true
-same(#P.Chain(1100000),0,'completed starter omitted on fresh chain query')
+same(#P.Chain(1100000),2,'completed starter omitted while remaining follow-ups stay visible')
 found=inbound()
 same(found[1100000],nil,'completed chain root omitted')
 check(found[1100001],'currently available later chain step offered')
@@ -299,6 +322,45 @@ T.setLevel(32)
 same(P.Cached('next',''),nil,'native level increase also invalidates cache')
 T.completed[1100003]=nil; T.setLevel(30); P.InvalidateCache(30)
 
+-- Quest events refresh only requested snapshots; static indexes and the zone
+-- picker survive. Recommendation ordering stays fixed for the current level.
+local beforeIndex=P.byDestination
+P.Request('zone','20',function(data) cachedResult=data end,uiOwner,true); drain()
+local cachedPicker
+P.Request('zones','',function(data) cachedPicker=data end,uiOwner,true); drain()
+local cachedRanking
+P.Request('next','',function(data) cachedRanking=data end,uiOwner,true); drain()
+T.completed[1100003]=true
+P.MarkStatesDirty()
+same(plannerScripts.OnUpdate,nil,'quest event alone performs no background scans')
+same(P.Cached('zone','20'),nil,'quest changes invalidate live zone status')
+same(P.Cached('zones',''),cachedPicker,'quest changes preserve zone picker cache')
+T.setCombat(true)
+P.Request('zone','20',function(data) refreshedResult=data end,uiOwner,true)
+same(refreshedResult,cachedResult,'dirty snapshots remain readable in combat without scanning')
+same(plannerScripts.OnUpdate,nil,'combat access starts no dirty-state worker')
+T.setCombat(false)
+P.Request('zone','20',function(data) refreshedResult=data end,uiOwner,true); drain()
+same(refreshedResult.counts.completed,2,'event refresh updates completed total')
+same(P.byDestination,beforeIndex,'event refresh reuses static destination index')
+P.Request('next','',function(data) refreshedResult=data end,uiOwner,true); drain()
+for i,row in ipairs(cachedRanking.rows) do same(refreshedResult.rows[i].zone,row.zone,'quest changes preserve recommendation order') end
+for _,row in ipairs(refreshedResult.rows) do
+    if row.zone==20 then same(row.available,2,'recommendation counts update without reranking') end
+end
+T.completed[1100000]=true
+P.MarkStatesDirty()
+P.Request('zone','20',function(data) refreshedResult=data end,uiOwner,true)
+P.MarkStatesDirty() -- State changes while a finite query is pending.
+drain()
+same(P.Cached('zone','20'),refreshedResult,'pending worker publishes only current state revision')
+local liveIDs={}; for _,row in ipairs(refreshedResult.rows) do liveIDs[row.id]=true end
+check(not liveIDs[1100000] and liveIDs[1100001],'turn-in removes starter and reveals eligible later pickup')
+T.completed[1100000],T.completed[1100003]=nil,nil
+P.MarkStatesDirty()
+P.Request('zone','20',function(data) refreshedResult=data end,uiOwner,true); drain()
+check(refreshedResult.counts.completed==1,'subsequent event refresh does not retain stale completion counts')
+
 -- The pin uses raw spawn coordinates with their own map, never parent-zone
 -- coordinates; unknown positions and opposing-faction givers are not invented.
 zones.GetUiMapIdByAreaId=function(_,area) return area+1000 end
@@ -307,6 +369,17 @@ local _,pickupLocations=P.Pickups(1100019,20)
 same(#pickupLocations,1,'only known friendly outside pickup mapped')
 same(pickupLocations[1].map,1010,'pickup uses source AreaTable to UiMap mapping')
 same(pickupLocations[1].x,44,'invalid spawn skipped in favor of valid coordinate')
+local originalStarts=fixture.entities.Quest[1100019][T.keys.Quest.startedBy]
+fixture.entities.Quest[1100019][T.keys.Quest.startedBy]={{500001,500002,500003,500004}}
+local otherName,otherSpawns=fixture.entities.Npc[500003][1],fixture.entities.Npc[500003][7]
+fixture.entities.Npc[500003][1]='A first alphabetically'
+fixture.entities.Npc[500003][7]={[30]={{33,44}}}
+local multiSources,multiLocations,multiGroups=P.Pickups(1100019,20)
+same(#multiSources,2,'multiple friendly outside sources retained on one quest')
+same(multiGroups[1].zone,10,'pickup grouping sorts by zone before giver name')
+same(multiLocations[1].area,10,'first map click matches the primary pickup group')
+fixture.entities.Quest[1100019][T.keys.Quest.startedBy]=originalStarts
+fixture.entities.Npc[500003][1],fixture.entities.Npc[500003][7]=otherName,otherSpawns
 local _,unknownLocations=P.Pickups(1100018,20)
 same(#unknownLocations,0,'unknown pickup coordinates remain unmapped')
 local draws,removals,opened={}, {}, nil

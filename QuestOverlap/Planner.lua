@@ -123,7 +123,7 @@ function P.Chain(id, tick)
         local node = queue[cursor]
         cursor = cursor + 1
         local status, reason = Q.PlannerStatus(node.id)
-        if status and status ~= "completed" then
+        if status then
             node.status, node.reason = status, reason
             local get = Q.db.QueryQuestSingle
             node.prerequisites = {}
@@ -140,7 +140,7 @@ function P.Chain(id, tick)
             node.dungeon = Q.db.IsDungeonQuest and Q.db.IsDungeonQuest(node.id)
             node.raid = Q.db.IsRaidQuest and Q.db.IsRaidQuest(node.id)
             node.zoneName = P.records[node.id].zone and zoneName(P.records[node.id].zone)
-            rows[#rows + 1] = node
+            if status ~= "completed" then rows[#rows + 1] = node end
             for _, child in ipairs(P.following[node.id] or {}) do
                 if P.records[child] and not seen[child] then
                     seen[child] = true
@@ -378,10 +378,12 @@ end
 
 function P.Pickups(id, target)
     local starts = Q.db.QueryQuestSingle(id, "startedBy") or {}
-    local sources, seen, locations = {}, {}, {}
-    local function addSource(text, kind, entry, zone)
+    local sources, seen, locations, groups = {}, {}, {}, {}
+    local function addSource(text, kind, entry, zone, giver)
         if seen[text] then return end
         sources[#sources + 1], seen[text] = text, true
+        groups[#groups + 1] = {zone = zone, zoneName = zoneName(zone), giver = giver, label = text,
+            key = zone .. ":" .. kind .. ":" .. entry .. ":" .. giver}
         local get = kind == "npc" and Q.db.QueryNPCSingle or Q.db.QueryObjectSingle
         local spawns = get(entry, "spawns") or {}
         for _, area in ipairs(sortedKeys(spawns)) do
@@ -391,7 +393,8 @@ function P.Pickups(id, target)
                     local x, y = coord[1], coord[2]
                     if type(map) == "number" and map > 0 and type(x) == "number" and type(y) == "number"
                         and x >= 0 and x <= 100 and y >= 0 and y <= 100 then
-                        locations[#locations + 1] = {label = text, area = area, map = map, x = x, y = y, kind = kind, id = entry}
+                        locations[#locations + 1] = {label = text, area = area, map = map, x = x, y = y, kind = kind, id = entry,
+                            groupKey = groups[#groups].key}
                         return -- One representative spawn per pickup source and zone.
                     end
                 end
@@ -408,7 +411,7 @@ function P.Pickups(id, target)
         for area in pairs(P.Locations(kind, entry)) do
             if area ~= target then
                 local text = (prefix or "") .. name .. " - " .. zoneName(area)
-                addSource(text, kind, entry, area)
+                addSource(text, kind, entry, area, (prefix or "") .. name)
             end
         end
     end
@@ -421,15 +424,86 @@ function P.Pickups(id, target)
             local mobName = Q.db.QueryNPCSingle(npc, "name") or ("NPC " .. npc)
             for area in pairs(P.Locations("npc", npc)) do
                 local text = name .. " (drop: " .. mobName .. ") - " .. zoneName(area)
-                if area ~= target then addSource(text, "npc", npc, area) end
+                if area ~= target then addSource(text, "npc", npc, area, name .. " (drop: " .. mobName .. ")") end
             end
         end
         for _, object in pairs(Q.db.QueryItemSingle(item, "objectDrops") or {}) do source("object", object, name .. " in ") end
         for _, vendor in pairs(Q.db.QueryItemSingle(item, "vendors") or {}) do source("npc", vendor, name .. " from ") end
     end
     table.sort(sources)
-    table.sort(locations, function(a,b) return a.label < b.label end)
-    return sources, locations
+    table.sort(groups, function(a,b)
+        if a.zoneName ~= b.zoneName then return a.zoneName < b.zoneName end
+        if a.giver ~= b.giver then return a.giver < b.giver end
+        return a.key < b.key
+    end)
+    table.sort(locations, function(a,b)
+        local preferred = groups[1] and groups[1].key
+        if (a.groupKey == preferred) ~= (b.groupKey == preferred) then return a.groupKey == preferred end
+        return a.label < b.label
+    end)
+    return sources, locations, groups
+end
+
+-- Reuse the graph and destination indexes, reading only this starter's reachable
+-- descendants. Reward reads here are static or previously cached, never requests.
+function P.DetourRewards(summary, tick, cachedOnly)
+    if not Q.Rewards then return end
+    local best, seen = {}, {}
+    local function offer(id, text, priority)
+        if seen[text] then return end
+        seen[text] = true
+        best[#best + 1] = {text = P.records[id].name .. " - " .. text, priority = priority, id = id}
+        table.sort(best, function(a,b)
+            if a.priority ~= b.priority then return a.priority > b.priority end
+            if a.id ~= b.id then return a.id < b.id end
+            return a.text < b.text
+        end)
+        if #best > 2 then best[3] = nil end
+    end
+    for _, id in ipairs(summary.ids) do
+        local reward
+        if cachedOnly then reward = Q.Rewards.values[id] else reward = Q.Rewards.Read(id) end
+        if reward then
+            for _, item in ipairs(reward.items) do offer(id, "Item: " .. item.name, 4) end
+            for _, item in ipairs(reward.choices) do offer(id, "Choice: " .. item.name, 3) end
+            for _, rep in ipairs(reward.reputation) do
+                if rep.value ~= 0 then offer(id, "Base rep: " .. (rep.value > 0 and "+" or "") .. rep.value .. " " .. rep.name, 2) end
+            end
+            if reward.xp and reward.xp > 0 then offer(id, "XP estimate: " .. reward.xp, 1) end
+        end
+        if tick then tick() end
+    end
+    summary.rewards = {}
+    for _, entry in ipairs(best) do summary.rewards[#summary.rewards + 1] = entry.text end
+end
+
+function P.Detour(id, target, tick, statusLookup)
+    tick, statusLookup = tick or noop, statusLookup or Q.PlannerStatus
+    local result = {count = 0, minimum = 0, rewards = {}, ids = {}}
+    local queue, seen = {{id = id, minimum = 0}}, {[id] = true}
+    local cursor = 1
+    while cursor <= #queue do
+        local node = queue[cursor]; cursor = cursor + 1
+        local record = P.records[node.id]
+        local state = record and statusLookup(node.id)
+        if state then
+            local minimum = math.max(node.minimum, record.minimum or 0)
+            if state ~= "completed" and P.byDestination[target] and P.byDestination[target][node.id] then
+                result.count = result.count + 1
+                result.ids[#result.ids + 1] = node.id
+                result.minimum = math.max(result.minimum, minimum)
+            end
+            for _, child in ipairs(P.following[node.id] or {}) do
+                if not seen[child] then
+                    seen[child] = true
+                    queue[#queue + 1] = {id = child, minimum = minimum}
+                end
+            end
+        end
+        tick()
+    end
+    P.DetourRewards(result, tick)
+    return result
 end
 
 -- A single scoped Questie pin; never clear Questie's own search/manual markers.
@@ -510,13 +584,17 @@ function P.Inbound(target, tick, statusLookup)
     local rows = {}
     for _, id in ipairs(queue) do
         if states[id] == "available" and routes[id] then
-            local pickups, locations = P.Pickups(id, target)
-            if #pickups > 0 then rows[#rows + 1] = {id = id, pickups = pickups, locations = locations, route = routes[id]} end
+            local pickups, locations, groups = P.Pickups(id, target)
+            if #pickups > 0 then rows[#rows + 1] = {id = id, pickups = pickups, locations = locations, groups = groups,
+                route = routes[id], detour = P.Detour(id, target, tick, statusLookup)} end
         end
         tick()
     end
     table.sort(rows, function(a,b)
-        if a.pickups[1] ~= b.pickups[1] then return a.pickups[1] < b.pickups[1] end
+        local x, y = a.groups[1], b.groups[1]
+        if x.zoneName ~= y.zoneName then return x.zoneName < y.zoneName end
+        if x.giver ~= y.giver then return x.giver < y.giver end
+        if x.key ~= y.key then return x.key < y.key end
         return a.id < b.id
     end)
     return rows
@@ -608,7 +686,10 @@ local function chatResult(data, err)
     if #report > 0 then more() end
 end
 
-local cache, cacheLevel, generation = {}, nil, 0
+local cache, cacheLevel, generation, stateRevision = {}, nil, 0, 0
+function P.MarkStatesDirty()
+    stateRevision = stateRevision + 1 -- Hidden pages do no work until requested.
+end
 function P.InvalidateCache(level)
     cache, generation = {}, generation + 1
     if Q.Rewards then Q.Rewards.Invalidate() end
@@ -630,7 +711,23 @@ end
 
 function P.Cached(command, argument)
     if not sessionLevel() then return nil end
-    return cache[cacheKey(command, argument)]
+    local data = cache[cacheKey(command, argument)]
+    if data and (data.kind == "zones" or data.stateRevision == stateRevision) then return data end
+end
+
+local function queryJob(current)
+    local data = P.Query(current.command, current.argument, current.level, coroutine.yield)
+    if current.previous and data.kind == "next" then
+        -- Keep the session's recommendations/order; only refresh their counts.
+        local byZone, rows = {}, {}
+        for _, row in ipairs(data.rows) do byZone[row.zone] = row end
+        for _, old in ipairs(current.previous.rows) do
+            rows[#rows + 1] = byZone[old.zone] or {zone = old.zone, name = old.name, available = 0, active = 0, total = 0}
+        end
+        data.rows = rows
+    end
+    data.stateRevision = current.stateRevision
+    return data
 end
 
 local frame, job = CreateFrame("Frame"), nil
@@ -659,7 +756,14 @@ local function step()
     for _ = 1, 1024 do
         local ok, result = coroutine.resume(job.worker)
         if not ok then finish(nil, "Planner could not read Questie's data: " .. tostring(result)); return end
-        if coroutine.status(job.worker) == "dead" then finish(result); return end
+        if coroutine.status(job.worker) == "dead" then
+            if job.command ~= "zones" and job.stateRevision ~= stateRevision then
+                -- Finish reusable index construction before retrying live state;
+                -- event bursts must not continually restart a cold database build.
+                job.stateRevision = stateRevision
+                job.worker = coroutine.create(function() return queryJob(job) end)
+            else finish(result); return end
+        end
         if debugprofilestop() - started >= 1.5 then return end
     end
 end
@@ -669,14 +773,19 @@ function P.Request(command, argument, callback, owner, useCache)
     local level = sessionLevel()
     if type(level) ~= "number" or level < 1 then callback(nil, "Your level is not available yet."); return end
     local key = useCache and cacheKey(command, argument)
-    if key and cache[key] then
+    if key and P.Cached(command, argument) then
         if job then finish(nil, "Replaced by another planner request.") end
         callback(cache[key]); return
     end
-    if Q.Call(InCombatLockdown) then callback(nil, "Use the planner after combat."); return end
+    if Q.Call(InCombatLockdown) then
+        if key and cache[key] then callback(cache[key])
+        else callback(nil, "Use the planner after combat.") end
+        return
+    end
     if job then finish(nil, "Replaced by another planner request.") end
     job = {callback = callback, owner = owner, cacheKey = key, generation = generation,
-        worker = coroutine.create(function() return P.Query(command, argument or "", level, coroutine.yield) end)}
+        command = command, argument = argument or "", level = level, previous = key and cache[key], stateRevision = stateRevision}
+    job.worker = coroutine.create(function() return queryJob(job) end)
     frame:SetScript("OnUpdate", step)
 end
 

@@ -2,6 +2,17 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.9.0 — Live planning status and detour summaries
+
+- Update visible quest statuses and counts after acceptance, abandonment/removal, turn-in and quest-log/objective events. Coalesce event bursts for 1.2 seconds to allow Forever's delayed completion state to settle; keep the current list, filter and scroll while updating.
+- Refresh only the requested page using existing indexes. Hidden pages wait until opened. Preserve best-zone membership/order until level-up or manual Refresh while updating its counts from the quest-level index. Defer updates during combat and label stale cached results.
+- Summarize each outside pickup's potential remaining destination quests and known path level requirements. Label additional prerequisites and alternative branches rather than promising an unconditional unlock.
+- Show up to two known per-quest reward examples, prioritizing guaranteed items, choices, base reputation and XP. Zone browsing uses static or already-cached data; client reward requests remain limited to an explicitly opened chain.
+- Group outside pickups by zone and giver. Keep multiple pickup sources on one quest entry, with its map cycling and right-click chain preview preserved.
+- Save navigation, zone tab, status filter, search and panel position per character across logins. A saved chain view resumes at its zone's Outside pickups list. Do not save quest results or completion history.
+- Continue showing remaining chain follow-ups after a completed starter/intermediate step.
+- Validate against updated installed Questie 12.16.0 and QuestieDB 1.1.7, contract 5: 447 automated checks, 6,087 quest records and Lua 5.1 syntax checks for all five shipped Lua files. Live-client rendering remains unverified.
+
 ## 1.8.0 — Compact available-quest tooltips
 
 - Mob hovers show one yellow count of unaccepted quests you can accept now. Active, completed and locked quests are excluded from QuestOverlap's section; no section appears when none qualify.

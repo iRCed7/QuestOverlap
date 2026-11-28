@@ -7,6 +7,7 @@ function methods:SetSize(w,h) self.width,self.height=w,h end
 function methods:SetWidth(w) self.width=w end
 function methods:SetHeight(h) self.height=h end
 function methods:GetHeight() return self.height or 0 end
+function methods:GetCenter() return self.centerX or 960,self.centerY or 540 end
 function methods:SetPoint(...) self.points[#self.points+1]={...} end
 function methods:ClearAllPoints() self.points={} end
 function methods:SetText(text)
@@ -120,6 +121,13 @@ local function respond(data,err)
     old.callback(data,err)
 end
 local uiCombat=false
+local timers={}
+C_Timer={NewTimer=function(delay, callback)
+    local timer={delay=delay,callback=callback,Cancel=function(self) self.cancelled=true end}
+    timers[#timers+1]=timer; return timer
+end}
+local dirty=0
+function P.MarkStatesDirty() cached={}; dirty=dirty+1 end
 InCombatLockdown=function() return uiCombat end
 local rewardWatch,rewardChanged,rewardRetries=nil,nil,0
 local R={Read=function() return {xp=2500,money=12345,reputation={{name='Stormwind',value=250}},
@@ -378,4 +386,94 @@ check(requests==chainRequests and rewardWatch==chainData.rows,'reopening cached 
 click(control('Back to pickups'))
 check(not rewardWatch and pending.command=='zone' and pending.argument=='16591','back returns to original outside zone and stops reward work')
 respond(filtered)
-print('QuestOverlap UI: '..checks..' checks passed; '..#rows()..' pooled rows for 503 zones.')
+
+-- Live updates coalesce event bursts, preserve scroll/filter and stop while
+-- hidden or in combat. No polling remains after the finite refresh.
+click(zoneQuests); click(all)
+scroll:SetVerticalScroll(80)
+local liveRequests,oldDirty=requests,dirty
+events.scripts.OnEvent(events,'QUEST_ACCEPTED',123)
+events.scripts.OnEvent(events,'QUEST_LOG_UPDATE')
+check(requests==liveRequests and dirty==oldDirty+2,'events invalidate state without synchronous scans')
+check(#timers==1 and timers[1].delay>=1,'event burst coalesced while Forever turn-in state settles')
+timers[1].callback()
+check(pending and requests==liveRequests+1,'one visible status request per event burst')
+check(rows()[1]:IsShown() and all:IsShown(),'live refresh leaves existing list and filters visible')
+local running=pending
+events.scripts.OnEvent(events,'QUEST_LOG_UPDATE')
+timers[#timers].callback()
+check(pending==running and requests==liveRequests+1,'settlement during a running query does not cancel its database build')
+respond(filtered)
+check(scroll:GetVerticalScroll()==80 and not all.enabled,'live refresh preserves scroll and filter')
+events.scripts.OnEvent(events,'QUEST_REMOVED',123)
+local cancelledTimer=timers[#timers]
+click(panel.CloseButton)
+check(cancelledTimer.cancelled,'closing cancels scheduled status refresh')
+local hiddenTimers=#timers
+events.scripts.OnEvent(events,'QUEST_TURNED_IN',123)
+check(#timers==hiddenTimers and not pending,'hidden quest changes perform no planning or timer work')
+click(launcher); check(pending~=nil,'reopening refreshes dirty character status'); respond(filtered)
+check(#timers==hiddenTimers+1,'opening after a hidden event schedules one settlement check')
+timers[#timers].callback(); respond(filtered)
+hiddenTimers=#timers
+uiCombat=true
+events.scripts.OnEvent(events,'QUEST_WATCH_UPDATE',123)
+check(not pending and #timers==hiddenTimers,'quest refresh waits during combat')
+uiCombat=false; events.scripts.OnEvent(events,'PLAYER_REGEN_ENABLED')
+check(pending~=nil,'quest refresh resumes after combat'); respond(filtered)
+timers[#timers].callback(); respond(filtered)
+
+-- Structured pickup groups do not duplicate quests; summaries show their
+-- potential destination work, path levels and per-quest reward examples.
+filtered.rows[1].groups={{key='405:npc:1',zoneName='Desolace',giver='Travel Giver'}}
+filtered.rows[1].detour={count=4,minimum=45,rewards={'Destination quest - Choice: Useful sword'}}
+click(pickups)
+local detourText=listed()
+check(detourText:find('Desolace / Travel Giver',1,true),'pickup group header names zone and giver')
+check(detourText:find('Potential: 4 quest(s) in Riverglades',1,true),'detour destination quest count visible')
+check(detourText:find('up to level 45',1,true) and detourText:find('Extra prerequisites',1,true),'detour path levels and conditional unlocks visible')
+check(detourText:find('Destination quest - Choice: Useful sword',1,true),'detour reward example identifies quest and choice')
+
+-- Simulate a fresh login by reloading the UI with only saved preferences.
+-- No quest result is serialized; restoration always requests current state.
+click(zoneQuests); click(available)
+panel.centerX,panel.centerY=1100,600
+local drag
+for _,f in ipairs(frames) do if f.parent==panel and f.scripts.OnDragStop then drag=f end end
+drag.scripts.OnDragStop(drag)
+check(QuestOverlapCharDB.position.x==140 and QuestOverlapCharDB.position.y==60,'drag stop saves panel center offset')
+events.scripts.OnEvent(events,'PLAYER_LOGOUT')
+check(QuestOverlapCharDB.command=='zone' and QuestOverlapCharDB.argument=='16591','selected zone saved per character')
+check(QuestOverlapCharDB.filter=='available' and QuestOverlapCharDB.zoneMode=='quests','status filter and zone tab saved')
+check(not QuestOverlapCharDB.rows and not QuestOverlapCharDB.quests,'saved preferences contain no quest snapshots')
+local finalPool=#rows()
+click(panel.CloseButton); cached={}
+assert(loadfile('QuestOverlap/UI.lua'))('QuestOverlap',Q)
+events=frames[#frames]; events.scripts.OnEvent(events,'ADDON_LOADED','QuestOverlap')
+click(named.LibDBIcon10_QuestOverlap)
+panel=named.QuestOverlapPanel
+check(pending.command=='zone' and pending.argument=='16591','fresh login restores zone and requests fresh statuses')
+check(panel.points[1][4]==140 and panel.points[1][5]==60,'fresh login restores panel position')
+respond(filtered)
+check(not control('Available').enabled,'fresh login restores status filter')
+for _,f in ipairs(frames) do
+    if f.parent==panel and f.kind=='ScrollFrame' then scroll=f end
+    if f.parent==panel and f.kind=='EditBox' then search=f end
+end
+click(control('Outside pickups'))
+rows()[1].scripts.OnClick(rows()[1],'RightButton'); respond(chainData)
+events.scripts.OnEvent(events,'PLAYER_LOGOUT')
+check(QuestOverlapCharDB.command=='zone' and QuestOverlapCharDB.zoneMode=='pickups','chain preview saves its outside-pickup return page')
+click(control('Choose zone')); respond({kind='zones',rows=P.FindZones(''),search=''})
+search:SetText('River'); search.scripts.OnTextChanged(search,true)
+events.scripts.OnEvent(events,'PLAYER_LOGOUT')
+check(QuestOverlapCharDB.search=='River' and QuestOverlapCharDB.command=='zones','zone search and picker view saved')
+click(panel.CloseButton); cached={}
+assert(loadfile('QuestOverlap/UI.lua'))('QuestOverlap',Q)
+events=frames[#frames]; events.scripts.OnEvent(events,'ADDON_LOADED','QuestOverlap')
+click(named.LibDBIcon10_QuestOverlap)
+panel=named.QuestOverlapPanel
+check(pending.command=='zones','fresh login restores zone picker')
+for _,f in ipairs(frames) do if f.parent==panel and f.kind=='EditBox' then search=f end end
+check(search:GetText()=='River','fresh login restores search text')
+print('QuestOverlap UI: '..checks..' checks passed; '..finalPool..' pooled rows for 503 zones.')

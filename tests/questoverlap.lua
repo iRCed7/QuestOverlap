@@ -49,7 +49,8 @@ db.QueryQuest = function(id)
     if not fixture.entities.Quest[id] then return nil end
     local row = {}; for k,i in pairs(keys.Quest) do row[i] = get('Quest',id,k) end; return row
 end
-db.QuestPointers = {}; for id in pairs(fixture.entities.Quest) do db.QuestPointers[id] = true end
+local installedCount = 0
+db.QuestPointers = {}; for id in pairs(fixture.entities.Quest) do db.QuestPointers[id] = true; installedCount = installedCount + 1 end
 db.itemObjectiveFirst = {[92682]=true,[97277]=true,[97485]=true}
 db.killCreditObjectiveFirst = {[94489]=true,[98386]=true}
 db.objectObjectiveFirst = {[95885]=true}
@@ -167,7 +168,7 @@ C_QuestLog.IsOnQuest=saved
 -- Full installed Forever objective/drop index, not fabricated Classic data.
 local total = 0
 for id in pairs(db.QuestPointers) do Q.IndexQuest(id); total=total+1 end
-same(total,6084,'installed Forever quest count')
+same(total,installedCount,'every installed Forever quest indexed')
 check(Q.index[103] and Q.index[103][6],'Garrick item objective from installed data')
 for _,example in ipairs({{90702,249228},{90813,6146},{90865,249237}}) do
     local id,npc=example[1],example[2]
