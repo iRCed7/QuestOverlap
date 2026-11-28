@@ -2,7 +2,8 @@ local _, Q = ...
 local frame = CreateFrame("Frame")
 local ready, worker, hooked, warned = false, nil, false, false
 local decorated = setmetatable({}, {__mode = "k"})
-local colors = {active = {0.2, 1, 0.2}, available = {1, 0.82, 0}, future = {0.6, 0.6, 0.6}}
+local rebuilding = false
+local function plain(value) return tostring(value):gsub("|", "||") end
 
 local function warn(message)
     if warned then return end
@@ -23,24 +24,35 @@ local function decorate(tooltip, data)
     npc = tonumber(npc)
     if not npc then return end
     if decorated[tooltip] then return end
-    local rows = Q.Rows(npc)
+    local expanded = Q.Call(IsShiftKeyDown) == true
+    local rows = Q.AvailableRows(npc, expanded)
     if #rows == 0 then return end
-    decorated[tooltip] = true
-    tooltip:AddLine(" ")
-    tooltip:AddLine("QuestOverlap", 1, 0.82, 0)
+    decorated[tooltip] = {expanded = expanded, guid = guid}
+    tooltip:AddLine("QuestOverlap: " .. #rows .. (#rows == 1 and " available quest" or " available quests")
+        .. (expanded and "" or " (Shift)"), 1, 0.82, 0)
+    if not expanded then return end
     for _, row in ipairs(rows) do
-        local color = colors[row.status]
-        local suffix
-        if row.status == "active" then suffix = "Active"
-        elseif row.status == "available" then suffix = "Available"
-        else
-            suffix = "Future - " .. (type(row.minimum) == "number" and row.minimum > 0 and "requires Lv " .. row.minimum or "required level unknown")
-            if row.reason and row.reason ~= "" then suffix = suffix .. ", " .. row.reason end
-        end
         local level = row.level == -1 and "scales" or type(row.level) == "number" and row.level > 0 and row.level or "?"
-        tooltip:AddLine("[Lv " .. level .. "] " .. row.name .. " (" .. suffix .. ")", color[1], color[2], color[3], true)
-        if row.detail then tooltip:AddLine("  " .. row.detail, color[1], color[2], color[3], true) end
+        local minimum = type(row.minimum) == "number" and row.minimum > 0 and " (requires Lv " .. row.minimum .. ")" or ""
+        tooltip:AddLine("[Lv " .. level .. "] " .. plain(row.name) .. minimum, 1, 0.82, 0, true)
+        if row.detail then tooltip:AddLine("  " .. plain(row.detail), 1, 0.82, 0, true) end
     end
+end
+
+local function updateShift(key)
+    if not Q.Public(key) or (key ~= "LSHIFT" and key ~= "RSHIFT") or rebuilding then return end
+    local tip, state = GameTooltip, decorated[GameTooltip]
+    if not state or Q.Call(tip.IsShown, tip) ~= true then return end
+    if (tip.IsForbidden and tip:IsForbidden()) or Q.Call(IsInInstance) ~= false then return end
+    if state.expanded == (Q.Call(IsShiftKeyDown) == true) then return end
+    local data = Q.Call(tip.GetPrimaryTooltipData, tip)
+    if type(data) ~= "table" or not Q.Public(data.guid) or data.guid ~= state.guid then return end
+    -- Use Forever's own info-list rebuild so native and other addon lines are
+    -- recreated normally. No direct line editing, unit selection or polling.
+    rebuilding = true
+    local ok, err = pcall(tip.RebuildFromTooltipInfo, tip)
+    rebuilding = false
+    if not ok then warn("Could not update Shift tooltip details: " .. tostring(err)) end
 end
 
 local function step()
@@ -78,7 +90,7 @@ local function initialize()
         return
     end
     if not (TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
-        and Enum and Enum.TooltipDataType and GameTooltip.GetPrimaryTooltipData) then
+        and Enum and Enum.TooltipDataType and GameTooltip.GetPrimaryTooltipData and GameTooltip.RebuildFromTooltipInfo) then
         warn("The Forever tooltip API is unavailable.")
         return
     end
@@ -90,6 +102,7 @@ local function initialize()
     Q.plannerReady = true -- Planner reads do not depend on the mob tooltip index.
     hooked = true
     GameTooltip:HookScript("OnTooltipCleared", function(tip) decorated[tip] = nil end)
+    GameTooltip:HookScript("OnHide", function(tip) decorated[tip] = nil end)
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tooltip, data)
         local ok, err = pcall(decorate, tooltip, data)
         if not ok then warn("Tooltip lookup failed; /reload after updating Questie. " .. tostring(err)) end
@@ -105,7 +118,9 @@ end
 
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("PLAYER_REGEN_ENABLED")
-frame:SetScript("OnEvent", function(_, event)
+frame:RegisterEvent("MODIFIER_STATE_CHANGED")
+frame:SetScript("OnEvent", function(_, event, key)
+    if event == "MODIFIER_STATE_CHANGED" then updateShift(key); return end
     if event == "PLAYER_REGEN_ENABLED" then
         if worker then frame:SetScript("OnUpdate", step) end
         return

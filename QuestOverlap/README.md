@@ -1,12 +1,12 @@
-# QuestOverlap 1.7.0
+# QuestOverlap 1.8.0
 
 A small World of Warcraft Forever addon that adds quest overlaps to a mob's existing tooltip.
 
-- **Green — Active:** quest name and current progress for this mob's unfinished objectives.
-- **Yellow — Available:** unaccepted quests you qualify for, with a quest giver and their zone when known.
-- **Grey — Future:** relevant quests with an unmet requirement, their minimum acceptance level, and a short reason when applicable.
+- Hover a mob to see one yellow line: **QuestOverlap: N available quests (Shift)**.
+- Only unaccepted quests you can accept now count. Active, completed and locked quests are omitted from this section. When none qualify, no section is added.
+- **Hold Shift** to expand quest names, quest difficulty, minimum acceptance levels, and known quest givers/zones. Release Shift to collapse, without moving the mouse.
 
-Kill objectives, shared kill credit, direct quest-item drops, and items inside mob-dropped containers are included. Each quest appears once in the QuestOverlap tooltip section with its quest difficulty level. Finished objectives and completed quests are omitted from tooltips; completed history is visible in the zone planner.
+Kill objectives, shared kill credit, direct quest-item drops, and items inside mob-dropped containers are included. A quest with multiple matching objectives counts once. The zone planner still supports all quest statuses and completed history.
 
 ## Use the panel (no commands needed)
 
@@ -76,7 +76,7 @@ Picker, recommendation, Riverglades and Desolace results were compared against 1
 1. Install and enable the **Forever builds of both Questie and QuestieDB**. This release was developed against Questie **12.15.0** and QuestieDB **1.1.6**, database contract 4.
 2. Extract the ZIP into `World of Warcraft/_forever_/Interface/AddOns/`. The final path must be `AddOns/QuestOverlap/QuestOverlap.toc`, without an extra enclosing folder.
 3. Restart the game if it was running when the folder was added. Enable **QuestOverlap** in the character selection AddOns list.
-4. Log in, allow Questie and the brief overlap index to finish loading, then hover a mob. Re-hover after a quest/progress change to see its current state.
+4. Log in, allow Questie and the brief overlap index to finish loading, then hover a mob. Hold Shift for details. Re-hover after a quest change to see its current state.
 
 **Updating from earlier versions:** replace the existing `QuestOverlap` folder with the folder in this ZIP, then restart the game or `/reload`. Both dependencies must remain enabled. No saved settings need migration.
 
@@ -91,19 +91,19 @@ The panel uses native WoW controls. The round minimap icon reuses Questie's alre
 - Chooses one known starter, preferring an NPC with a zone. Object or item starters are shown when no suitable NPC is known. Questie area IDs are resolved through its zone helper, not treated as UI map IDs.
 - Forever restricts unit data inside instances and may restrict other tooltip/progress data. Like Questie's Forever unit lookup, QuestOverlap skips instance tooltips and unreadable data. Blizzard's existing tooltip remains available. It does not guess mob identities from names or bypass restrictions.
 - A one-time, in-memory mob index is built after Questie reports ready. Work is split across frames (approximately 1.5 ms per slice, checked between quests, with a 1,024-item safety cap) and pauses in combat. The planner uses the same bounded approach on request. There are no polling timers, ongoing quest-log scans, or idle per-frame work. Character state is read on hover or when calculating a new plan; reload after updating database addons.
-- Native and Questie quest lines remain intact; an active quest may also appear in their existing section. QuestOverlap adds a clearly labeled section rather than altering another addon's output.
+- Native and Questie quest lines remain intact; active quests may still appear in their existing sections. QuestOverlap's own section shows only currently available, unaccepted quests. Shift uses Forever's native tooltip rebuild on modifier events, with no polling.
 
 ## Validation
 
-Automated checks use the **installed Forever database**, Questie's actual `GetQuest`/eligibility functions, and simulated client state. They cover all 6,084 quest rows in the inspected database, actual Forever-only item drops, corrected item-first and kill-credit-first objectives, active progress, completion, factions/classes, Skyborne race masks, level limits, prerequisites/exclusivity, nested drops, secret values/tables, tooltip colors/deduplication, and finite startup work. Planner checks cover ranking, unavailable quest exclusion, direct deliveries, multi-zone chains, completed roots, cycles, breadcrumbs, multiple/faction-specific givers, ambiguous zone names, pagination, cancellation, and combat. Integration checks use Forever's actual zone mappings and Riverglades pickups in Desolace and Stranglethorn Vale. The UI widget harness checks lazy creation, clickable results, search, refresh, scrolling to the final result, bounded row reuse across 503 zones, native scroll-handler preservation, long pickup details, cancellation, stale callbacks, zone-status tabs, minimap registration, saved-position wiring and closing. Zone overview checks cover completed/active/available/locked states, ready-to-turn-in separation, level and prerequisite explanations, and fresh status after accepting, turning in, or leveling. Session-cache checks cover unchanged snapshots after quest changes, cached access in combat, manual invalidation, native and event-driven level changes, and reopening without requests. Map checks cover source coordinates, unknown positions, scoped pin replacement/cleanup, combat rejection, UI source cycling and real Riverglades pickup coordinates. Chain checks cover forward traversal, cycles, grouped prerequisites, optional breadcrumbs and faction exclusions. Reward tests cover guaranteed/choice items, unknown versus explicit zero, secret values, delayed events, finite request queues and cancellation. All five shipped Lua files pass Lua 5.1 syntax checks. The widget harness is not a visual or live-client test.
+Automated checks use the **installed Forever database**, Questie's actual `GetQuest`/eligibility functions, and simulated client state. They cover all 6,084 quest rows in the inspected database, actual Forever-only item drops, corrected item-first and kill-credit-first objectives, active progress, completion, factions/classes, Skyborne race masks, level limits, prerequisites/exclusivity, nested drops, secret values/tables, compact available-only counts, Shift expansion/collapse, deferred giver lookups and deduplication, and finite startup work. Planner checks cover ranking, unavailable quest exclusion, direct deliveries, multi-zone chains, completed roots, cycles, breadcrumbs, multiple/faction-specific givers, ambiguous zone names, pagination, cancellation, and combat. Integration checks use Forever's actual zone mappings and Riverglades pickups in Desolace and Stranglethorn Vale. The UI widget harness checks lazy creation, clickable results, search, refresh, scrolling to the final result, bounded row reuse across 503 zones, native scroll-handler preservation, long pickup details, cancellation, stale callbacks, zone-status tabs, minimap registration, saved-position wiring and closing. Zone overview checks cover completed/active/available/locked states, ready-to-turn-in separation, level and prerequisite explanations, and fresh status after accepting, turning in, or leveling. Session-cache checks cover unchanged snapshots after quest changes, cached access in combat, manual invalidation, native and event-driven level changes, and reopening without requests. Map checks cover source coordinates, unknown positions, scoped pin replacement/cleanup, combat rejection, UI source cycling and real Riverglades pickup coordinates. Chain checks cover forward traversal, cycles, grouped prerequisites, optional breadcrumbs and faction exclusions. Reward tests cover guaranteed/choice items, unknown versus explicit zero, secret values, delayed events, finite request queues and cancellation. All five shipped Lua files pass Lua 5.1 syntax checks. The widget harness is not a visual or live-client test.
 
 **Not yet verified in a live game session.** Before relying on it, check these in the open world:
 
-1. Hover a mob needed by an active kill quest and an item-drop quest; confirm green counts match the quest log.
-2. Finish only one relevant objective and re-hover; only the unfinished objective should remain.
-3. Find an unaccepted overlapping quest; confirm its yellow giver/zone and actual availability at that NPC.
-4. Accept it, complete a prerequisite, or reach its required level; re-hover and check the status changes.
-5. Confirm a future quest is grey with its acceptance level and a turned-in quest disappears.
+1. Hover a mob needed by an unaccepted kill or item-drop quest; confirm a single yellow count line.
+2. Hold Shift while hovering; confirm names, quest/acceptance levels and known giver zones appear. Release Shift to collapse without re-hovering.
+3. Verify the listed quests can be accepted at their actual givers; multiple matching objectives should count each quest once.
+4. Accept a listed quest and re-hover; it should disappear from QuestOverlap's section. Native/Questie lines may still show it.
+5. Confirm locked, higher-level and completed quests do not appear, and mobs with no eligible quests have no QuestOverlap section.
 6. Check with Questie's tooltips enabled, then in combat. Inside instances, expect no QuestOverlap section.
 7. Click **QuestOverlap**, then **Best zones**; check its level range and available/in-log counts. Switch pages and reopen: completed pages should not recalculate. Accept or complete a quest: suggestions should remain unchanged until manual Refresh or level-up.
 8. Click **Choose zone**, search for **Riverglades**, and select it. Check a completed quest, an active quest, an available quest and a higher-level locked quest against your log/givers. Click **Outside pickups** and verify a pickup at its giver.
@@ -113,7 +113,9 @@ Automated checks use the **installed Forever database**, Questie's actual `GetQu
 
 ## Inspected sources
 
-Checked 26-27 November 2026. No Questie implementation or quest database is bundled in this addon.
+Checked 26-28 November 2026. No Questie implementation or quest database is bundled in this addon.
+
+- Shift expansion: Forever's [TooltipDataHandler](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua), including `GetPrimaryTooltipData` and `RebuildFromTooltipInfo`. Rebuilding recreates the original tooltip info list and reruns its decorators.
 
 - Installed Questie 12.15.0, commit `7cbd9c305c9e885d69b2317c690ecf4e9fcf75fb`: [Forever manifest](https://github.com/Questie/Questie/blob/7cbd9c305c9e885d69b2317c690ecf4e9fcf75fb/Questie_Forever.toc), [database and eligibility adapters](https://github.com/Questie/Questie/blob/7cbd9c305c9e885d69b2317c690ecf4e9fcf75fb/Database/QuestieDB.lua), [player race/class checks](https://github.com/Questie/Questie/blob/7cbd9c305c9e885d69b2317c690ecf4e9fcf75fb/Modules/QuestiePlayer.lua), [tooltip pipeline](https://github.com/Questie/Questie/blob/7cbd9c305c9e885d69b2317c690ecf4e9fcf75fb/Modules/Tooltips/Tooltip.lua), and `Public/RegisterOnReady.lua`.
 - Installed `QuestieDB/QuestieDB_Forever.toc`, `src/meta/{quest,npc,item}Meta.lua`, `src/read/baked.lua`, `src/read/shared.lua`, and `src/corrections/Forever/foreverQuestFixes.lua`: version 1.1.6, contract 4, flavor Forever, commit `4377c981ac368d1593ec92788218e0a689a6a02b`. Inspected both baked metadata and runtime correction/ordering behavior.

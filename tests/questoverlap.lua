@@ -216,9 +216,17 @@ same(Q.Status(1000016),nil,'exceeded reputation cap beats low level')
 
 -- Exercise startup, finite work, combat pause and native tooltip hook.
 local scripts, events, hooks, output, warnings, post = {}, {}, {}, {}, {}, nil
+local shift, shown, currentData, rebuilds = false, true, nil, 0
+IsShiftKeyDown=function() return shift end
 CreateFrame=function() return {SetScript=function(_,k,v) scripts[k]=v end,RegisterEvent=function(_,e) events[e]=true end} end
 debugprofilestop=function() return 0 end
-GameTooltip={GetPrimaryTooltipData=function() end, HookScript=function(_,k,v) hooks[k]=v end,
+GameTooltip={GetPrimaryTooltipData=function() return currentData end, HookScript=function(_,k,v) hooks[k]=v end,
+    IsShown=function() return shown end,
+    RebuildFromTooltipInfo=function(self)
+        rebuilds=rebuilds+1
+        hooks.OnTooltipCleared(self); output={}
+        post(self,currentData)
+    end,
     IsForbidden=function() return false end, AddLine=function(_,...) output[#output+1]={...} end}
 Enum={TooltipDataType={Unit=1}}
 TooltipDataProcessor={AddTooltipPostCall=function(_,fn) post=fn end}
@@ -238,11 +246,35 @@ combat=false; scripts.OnEvent(nil,'PLAYER_REGEN_ENABLED')
 scripts.OnUpdate()
 same(scripts.OnUpdate,nil,'no idle OnUpdate after build')
 local data={guid='Creature-0-1-2-3-100-0000001'}
+currentData=data
+local giver, giverReads = Q.Giver, 0
+Q.Giver=function(id) giverReads=giverReads+1; return giver(id) end
 post(GameTooltip,data)
-same(#output,4,'compact native tooltip rows')
-same(output[3][2],1,'available yellow')
+same(#output,1,'one compact count line')
+same(output[1][1],'QuestOverlap: 1 available quest (Shift)','count and Shift hint')
+same(output[1][2],1,'available yellow')
+same(giverReads,0,'collapsed tooltip defers giver lookup')
 post(GameTooltip,data)
-same(#output,4,'duplicate callback suppressed')
+same(#output,1,'duplicate callback suppressed')
+shift=true; scripts.OnEvent(nil,'MODIFIER_STATE_CHANGED','LSHIFT')
+same(rebuilds,1,'Shift rebuilds without rehover')
+same(#output,3,'expanded header name and giver')
+check(output[2][1]:find('[Lv 10] Test quest 1000000 (requires Lv 1)',1,true),'expanded quest levels')
+check(output[3][1]:find('Friendly giver - Area 123',1,true),'expanded giver and zone')
+same(giverReads,1,'giver fetched only for details')
+scripts.OnEvent(nil,'MODIFIER_STATE_CHANGED','LCTRL')
+scripts.OnEvent(nil,'MODIFIER_STATE_CHANGED','RSHIFT')
+same(rebuilds,1,'unrelated modifier and still-held Shift do not rebuild')
+shift=false; scripts.OnEvent(nil,'MODIFIER_STATE_CHANGED','LSHIFT')
+same(rebuilds,2,'release collapses immediately')
+same(#output,1,'collapsed again without duplicate lines')
+currentData={guid='Player-1-2'}; shift=true
+scripts.OnEvent(nil,'MODIFIER_STATE_CHANGED','LSHIFT')
+same(rebuilds,2,'changed primary tooltip not rebuilt')
+currentData=data; shown=false; hooks.OnHide(GameTooltip)
+scripts.OnEvent(nil,'MODIFIER_STATE_CHANGED','LSHIFT')
+same(rebuilds,2,'hidden tooltip not rebuilt')
+shown=true; shift=false
 hooks.OnTooltipCleared(GameTooltip); output={}
 instance=true; post(GameTooltip,data)
 same(#output,0,'restricted instance skipped')
@@ -256,13 +288,30 @@ post(GameTooltip,{guid='Player-1-2'})
 same(#output,0,'player tooltip ignored')
 on[1000000]=true
 post(GameTooltip,data)
-same(output[3][2],0.2,'active green')
+same(#output,0,'active quests omitted')
+shift=true; post(GameTooltip,data)
+same(#output,0,'active quests omitted with Shift')
 hooks.OnTooltipCleared(GameTooltip); output={}
 on[1000000]=nil
 fixture.entities.Quest[1000000][4]=30
 post(GameTooltip,data)
-same(output[3][2],0.6,'future grey')
-check(output[3][1]:find('Lv 30',1,true),'future required level')
+same(#output,0,'higher-level quests omitted even with Shift')
+fixture.entities.Quest[1000000][4]=1
+completed[1000000]=true; post(GameTooltip,data)
+same(#output,0,'completed quests omitted')
+completed[1000000]=nil
+quest(1000100,{name='Another pickup',objectives={{{100}}}})
+Q.IndexQuest(1000100)
+shift=false; post(GameTooltip,data)
+same(output[1][1],'QuestOverlap: 2 available quests (Shift)','plural count deduplicates kill and drop sources')
+on[1000000],on[1000100]=true,true
+shift=true; scripts.OnEvent(nil,'MODIFIER_STATE_CHANGED','LSHIFT')
+same(#output,0,'accepting all matching quests removes section on rebuild')
+on[1000000],on[1000100]=nil,nil
+Q.index[100][1000100]=nil
+fixture.entities.Quest[1000100]=nil
+Q.Giver=giver
+same(scripts.OnUpdate,nil,'Shift adds no polling work')
 same(#warnings,0,'no runtime warnings')
 assert(loadfile('tests/questoverlap-planner.lua'))({Q=Q,fixture=fixture,db=db,env=env,quest=quest,
     check=check,same=same,keys=keys,completed=completed,on=on,ready=ready,

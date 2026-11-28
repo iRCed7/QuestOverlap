@@ -2,6 +2,15 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.8.0 — Compact available-quest tooltips
+
+- Mob hovers show one yellow count of unaccepted quests you can accept now. Active, completed and locked quests are excluded from QuestOverlap's section; no section appears when none qualify.
+- Hold Shift to show quest names, difficulty and acceptance levels, plus known giver names/zones. Release Shift to collapse immediately without re-hovering.
+- Count each quest once across kill and item-drop objectives. Defer giver lookups until details are requested.
+- Use Forever's native tooltip rebuild on Shift events; preserve native/Questie lines without polling or ongoing background work.
+- Zone lists, filters, recommendations, chains and rewards retain their existing behavior.
+- Validation: 392 local automated checks using the installed Forever database and simulated client state; all five shipped Lua files pass Lua 5.1 syntax checks. Live game verification remains outstanding.
+
 ## 1.7.0 — Quest chains and reward previews
 
 - Right-click an outside pickup to open Chain & rewards in the existing panel.

@@ -243,6 +243,25 @@ function Q.Giver(id)
     return best
 end
 
+-- Compact hover mode only needs IDs/names; giver lookups are deferred to Shift.
+function Q.AvailableRows(npcID, details)
+    local rows, get = {}, Q.db.QueryQuestSingle
+    for id in pairs(Q.index[npcID] or {}) do
+        if Q.Status(id) == "available" then
+            local name = get(id, "name")
+            if name then
+                local row = {id = id, name = name}
+                if details then
+                    row.level, row.minimum, row.detail = get(id, "questLevel"), get(id, "requiredLevel"), Q.Giver(id)
+                end
+                rows[#rows + 1] = row
+            end
+        end
+    end
+    table.sort(rows, function(a,b) return a.name == b.name and a.id < b.id or a.name < b.name end)
+    return rows
+end
+
 local order = {active = 1, available = 2, future = 3}
 function Q.Rows(npcID)
     local rows = {}
