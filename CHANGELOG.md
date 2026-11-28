@@ -1,0 +1,73 @@
+# QuestOverlap patch notes
+
+Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
+
+## 1.7.0 — Quest chains and reward previews
+
+- Right-click an outside pickup to open Chain & rewards in the existing panel.
+- Show known follow-ups and branches, predecessors, zones, levels and additional prerequisites.
+- Label optional breadcrumbs, mutually exclusive alternatives, and dungeon/raid quests.
+- Show XP estimates at the player's level, base reputation gains/losses, client-reported money, guaranteed items and choose-one rewards separately.
+- Fetch client reward data only for the opened chain, in finite batches. Missing data stays explicitly unknown; closing the view stops its work.
+- Preserve left-click pickup maps and provide Back to pickups navigation.
+- Validation: 376 local automated checks and five Lua files passing Lua 5.1 syntax checks. Live game verification remains outstanding.
+
+## 1.6.0 — Faster quest and zone loading
+
+- Separate the zone picker from full quest/chain metadata loading.
+- Index quests by level and destination; check only relevant quests and prerequisite paths for a destination.
+- Share eligibility checks between the zone list and outside pickups.
+- Replace the 25-operation frame limit with a roughly 1.5 ms time budget and a 1,024-item safety cap.
+- Allow planner reads before the mob-tooltip index finishes.
+- Keep static indexes across level-up and manual refresh; handle incomplete quest names without a sort error.
+- Measured quest-field reads fell by about 91% for the picker, 82% for the first tested destination and 99% for the next destination. These are operation counts, not measured game loading times.
+
+## 1.5.0 — Session caching and pickup map pins
+
+- Cache visited pages for the login session; preserve the current page and scroll position when reopening.
+- Automatically invalidate suggestions only on level-up, with manual Refresh retained as an override.
+- Defer visible level-up refreshes during combat; keep cached pages readable.
+- Click outside quests to show known pickup locations through Forever Questie's map adapter.
+- Cycle multiple pickup locations and clear the addon-owned pin without removing unrelated markers.
+- Mark unknown coordinates explicitly.
+
+## 1.4.0 — Zone quest filters
+
+- Add Not completed, All, Active, Available and Locked filters.
+- Hide completed quests by default; include ready-to-turn-in quests in Active.
+- Show filtered result counts separately from whole-zone totals.
+- Preserve the selected filter across refreshes, zone changes and reopening during the session.
+- Filter cached results immediately without another quest scan.
+
+## 1.3.0 — Quest status overview and minimap access
+
+- Add a zone overview with active, available, locked, ready-to-turn-in and completed quests.
+- Display quest difficulty separately from minimum acceptance level, with eligibility explanations.
+- Keep completed and locked quests out of recommendation scores.
+- Replace the rectangular launcher with a round, draggable minimap book icon using Questie's existing libraries.
+- Save minimap icon position; add quest levels to mob tooltip entries.
+
+## 1.2.0 — Native planner UI
+
+- Add a lightweight native panel with Best zones, Choose zone, Refresh and searchable zone choices.
+- Make recommendations clickable and outside pickups scrollable without chat pagination.
+- Add movable panel/launcher access and Escape-to-close support.
+- Create the panel lazily and reuse a bounded pool of visible rows.
+- Keep slash commands available as optional shortcuts.
+
+## 1.1.0 — Destination planning
+
+- Recommend zones using eligible quests within three quest levels of the character.
+- Count available quests and unfinished quests in the log; exclude completed/locked quests, repeatables, and dungeon/raid content from ranking.
+- Find available outside pickups that lead to a chosen zone through deliveries, objectives, breadcrumbs and quest chains.
+- Include known pickup givers/sources and zones, with Forever zone mapping support.
+- Add `/qo next`, `/qo zone <zone>` and `/qo more` with bounded, on-demand processing.
+
+## 1.0.0 — Initial addon
+
+- Extend mob tooltips with green active objectives/progress, yellow available quests and grey future quests with required levels.
+- Support kill, shared kill-credit and quest-item-drop objectives, including nested item containers.
+- Use the installed Forever Questie database and corrected client adapters rather than a separate quest database.
+- Respect faction/race, class, level, completion, prerequisites and exclusive quest restrictions.
+- Include available quest givers and zones where known; omit irrelevant/completed tooltip objectives.
+- Build a finite mob index and avoid idle polling or custom map/window controls.

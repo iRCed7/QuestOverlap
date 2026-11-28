@@ -1,0 +1,381 @@
+-- Native widget contract harness. It validates controls and scrolling without
+-- claiming to reproduce the game's fonts/art or a live-client visual test.
+local checks, frames, named = 0, {}, {}
+local function check(value, message) assert(value, message); checks=checks+1 end
+local methods={}
+function methods:SetSize(w,h) self.width,self.height=w,h end
+function methods:SetWidth(w) self.width=w end
+function methods:SetHeight(h) self.height=h end
+function methods:GetHeight() return self.height or 0 end
+function methods:SetPoint(...) self.points[#self.points+1]={...} end
+function methods:ClearAllPoints() self.points={} end
+function methods:SetText(text)
+    self.text=text
+    if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self,false) end
+end
+function methods:GetText() return self.text or '' end
+function methods:GetStringHeight()
+    local text=(self.text or ''):gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r',''):gsub('||','|')
+    local height=0
+    for line in (text..'\n'):gmatch('(.-)\n') do
+        height=height+math.max(1,math.ceil(#line*7/(self.width or 500)))*(14+(self.spacing or 0))
+    end
+    return height
+end
+function methods:SetSpacing(spacing) self.spacing=spacing end
+function methods:SetJustifyH() end
+function methods:SetJustifyV() end
+function methods:SetHighlightTexture() end
+function methods:SetFrameStrata() end
+function methods:SetClampedToScreen() end
+function methods:SetMovable() end
+function methods:EnableMouse(value) self.mouse=value end
+function methods:RegisterForDrag() end
+function methods:RegisterForClicks(...) self.clickButtons={...} end
+function methods:RegisterEvent(event) self.events=self.events or {}; self.events[event]=true end
+function methods:UnregisterEvent(event) self.events[event]=nil end
+function methods:SetScript(name,callback) self.scripts[name]=callback end
+function methods:HookScript(name,callback)
+    local old=self.scripts[name]
+    self.scripts[name]=function(...) if old then old(...) end; callback(...) end
+end
+function methods:IsShown() return not self.hidden end
+function methods:Show() self.hidden=false end
+function methods:Hide()
+    local was=self:IsShown(); self.hidden=true
+    if was and self.scripts.OnHide then self.scripts.OnHide(self) end
+end
+function methods:SetShown(value) if value then self:Show() else self:Hide() end end
+function methods:SetEnabled(value) self.enabled=value end
+function methods:SetAutoFocus(value) self.autofocus=value end
+function methods:SetMaxLetters(value) self.maxletters=value end
+function methods:ClearFocus() self.focused=false end
+function methods:StartMoving() self.moving=true end
+function methods:StopMovingOrSizing() self.moving=false end
+function methods:SetScrollChild(child) self.child=child end
+function methods:UpdateScrollChildRect() end
+function methods:GetVerticalScroll() return self.scroll or 0 end
+function methods:SetVerticalScroll(value)
+    self.scroll=value
+    if self.scripts.OnVerticalScroll then self.scripts.OnVerticalScroll(self,value) end
+end
+local function widget(kind,name,parent,template)
+    local f=setmetatable({kind=kind,name=name,parent=parent,template=template,scripts={},points={},enabled=true}, {__index=methods})
+    frames[#frames+1]=f
+    if name then named[name]=f; _G[name]=f end
+    return f
+end
+function methods:CreateFontString(name,layer,template) return widget('FontString',name,self,template) end
+UIParent=widget('Frame','UIParent')
+UISpecialFrames={}
+CreateFrame=function(kind,name,parent,template)
+    local f=widget(kind,name,parent,template)
+    if template=='BasicFrameTemplateWithInset' then
+        f.TitleText=f:CreateFontString(nil,'OVERLAY','GameFontNormal')
+        f.CloseButton=widget('Button',nil,f)
+        f.CloseButton:SetScript('OnClick',function() f:Hide() end)
+    end
+    if template=='ScrollFrameTemplate' then
+        f:SetScript('OnVerticalScroll',function() f.nativeScrollCalls=(f.nativeScrollCalls or 0)+1 end)
+        f:SetScript('OnMouseWheel',function(self,delta) self:SetVerticalScroll(math.max(0,self:GetVerticalScroll()-delta*30)) end)
+    end
+    return f
+end
+GameTooltip={SetOwner=function() end,AddLine=function() end,Show=function() end,Hide=function() end}
+local registeredDB, brokerObject
+local broker={NewDataObject=function(_,name,object) brokerObject=object; return object end}
+local icons={Register=function(_,name,object,db)
+    registeredDB=db
+    local icon=widget('Button','LibDBIcon10_'..name,UIParent)
+    icon:SetScript('OnClick',object.OnClick)
+end}
+LibStub=function(name) return name=='LibDataBroker-1.1' and broker or icons end
+QuestOverlapDB={minimap={minimapPos=130}}
+local P={records={},names={[16591]='Riverglades',[33]='Stranglethorn Vale',[405]='Desolace'}}
+P.LevelText=function(id) return 'Quest level '..P.records[id].level..' | Requires level '..P.records[id].minimum end
+P.Acceptance=function(_,status) return ({available='Available - can accept now',future='Locked - cannot accept: requires level 45',completed='Completed - already turned in',active='Active - already accepted',ready='Ready to turn in - already accepted'})[status] end
+for i=1,500 do P.names[20000+i]='Zone '..string.format('%03d',i) end
+function P.FindZones(query)
+    local found={}
+    for id,name in pairs(P.names) do if name:lower():find(query:lower(),1,true) then found[#found+1]=id end end
+    table.sort(found)
+    return found
+end
+local pending, requests, cancelled = nil, 0, 0
+local cached,invalidations={},0
+local function key(command,argument) return command..':'..(argument or '') end
+function P.Cached(command,argument) return cached[key(command,argument)] end
+function P.InvalidateCache() cached={}; invalidations=invalidations+1 end
+function P.Request(command,argument,callback,owner,useCache)
+    assert(useCache==true,'UI must request session caching')
+    requests=requests+1
+    pending={command=command,argument=argument,callback=callback,owner=owner}
+end
+function P.Cancel(owner)
+    if pending and pending.owner==owner then pending=nil; cancelled=cancelled+1 end
+end
+local function respond(data,err)
+    local old=assert(pending,'response requires a pending request'); pending=nil
+    if data then cached[key(old.command,old.argument)]=data end
+    old.callback(data,err)
+end
+local uiCombat=false
+InCombatLockdown=function() return uiCombat end
+local rewardWatch,rewardChanged,rewardRetries=nil,nil,0
+local R={Read=function() return {xp=2500,money=12345,reputation={{name='Stormwind',value=250}},
+    items={{name='Reward sword',count=1}},choices={{name='Choice shield',count=1},{name='Choice staff',count=1}},itemsKnown=true,choicesKnown=true} end,
+    Stop=function() rewardWatch,rewardChanged=nil,nil end,
+    Watch=function(rows,callback) rewardWatch,rewardChanged=rows,callback end,
+    Retry=function() rewardRetries=rewardRetries+1 end}
+local Q={Planner=P,Rewards=R,Giver=function() return 'From Known Giver - Riverglades' end,Call=function(fn,...) return fn(...) end}
+assert(loadfile('QuestOverlap/UI.lua'))('QuestOverlap',Q)
+local events=frames[#frames]
+events.scripts.OnEvent(events,'ADDON_LOADED','AnotherAddon')
+check(not named.LibDBIcon10_QuestOverlap,'waits for own saved variables')
+events.scripts.OnEvent(events,'ADDON_LOADED','QuestOverlap')
+local launcher=named.LibDBIcon10_QuestOverlap
+check(launcher and not named.QuestOverlapPanel,'only launcher exists until opened')
+check(requests==0,'UI load does no planning')
+check(not named.QuestOverlapLauncher,'old rectangular launcher removed')
+check(registeredDB==QuestOverlapDB.minimap and registeredDB.minimapPos==130,'icon uses saved position')
+check(not events.events.ADDON_LOADED,'launcher initialization event removed')
+check(brokerObject.type=='launcher' and brokerObject.icon,'round icon registered with shared library')
+local function click(f) assert(f.enabled~=false,'disabled control clicked'); f.scripts.OnClick(f) end
+click(launcher)
+local panel=named.QuestOverlapPanel
+check(panel and panel:IsShown(),'launcher opens panel')
+check(UISpecialFrames[1]=='QuestOverlapPanel','Escape close registered')
+check(pending.command=='next','opening requests recommendations')
+local function control(text)
+    for _,f in ipairs(frames) do if f.parent==panel and f.kind=='Button' and f.text==text then return f end end
+    error('Control not found: '..text)
+end
+local best,choose,refresh=control('Best zones'),control('Choose zone'),control('Refresh')
+local zoneQuests,pickups=control('Zone quests'),control('Outside pickups')
+check(refresh.enabled==false,'refresh disabled during query')
+local scroll,search
+for _,f in ipairs(frames) do
+    if f.parent==panel and f.kind=='ScrollFrame' then scroll=f end
+    if f.parent==panel and f.kind=='EditBox' then search=f end
+end
+check(scroll and search and search.autofocus==false,'native scroll and non-focus-stealing search')
+check(scroll.template=='ScrollFrameTemplate','verified Forever scroll template')
+check(not search:IsShown(),'search hidden for recommendations')
+local recommendations={kind='next',level=40,rows={}}
+for i=1,100 do recommendations.rows[i]={zone=20000+i,name=P.names[20000+i],total=120-i,available=110-i,active=10} end
+respond(recommendations)
+check(refresh.enabled,'refresh re-enabled after result')
+local function rows()
+    local result={}; for _,f in ipairs(frames) do if f.parent==scroll.child and f.kind=='Button' then result[#result+1]=f end end
+    return result
+end
+local visible=rows()
+check(#visible<=10,'recommendation list renders only viewport rows')
+check(visible[1].zone==20001,'first recommendation selectable')
+check(visible[1].text.text:find('Recommended:',1,true),'best recommendation labeled')
+scroll:SetVerticalScroll(scroll.child.height-scroll.height)
+check(scroll.nativeScrollCalls>0,'native scrollbar synchronization preserved')
+local last=false
+for _,r in ipairs(rows()) do if r:IsShown() and r.zone==20100 then last=true end end
+check(last,'last of 100 recommendations reachable by scrolling')
+check(#rows()<=10,'scrolling reuses bounded row pool')
+scroll:SetVerticalScroll(0); click(rows()[1])
+check(pending.command=='zone' and pending.argument=='20001','zone row opens inbound query')
+P.records[1]={name='Lost Shipping Crate',level=40,minimum=35}
+P.records[2]={name='Report to Riverglades',level=48,minimum=45}
+local emptyCounts={active=0,available=0,future=0,ready=0,completed=0}
+local inbound={kind='zone',zone=16591,name='Riverglades',level=40,rows={},
+    quests={{id=1,status='available',destination='zone quest'},{id=2,status='future',destination='turn-in'}},
+    counts={active=0,available=1,future=1,ready=0,completed=0}}
+for i=1,40 do inbound.rows[i]={id=1,pickups={'Giver '..i..' - Desolace','Other Giver - Stranglethorn Vale'},route={destination=2,reason='turn-in',hops=2}} end
+respond(inbound)
+check(zoneQuests:IsShown() and pickups:IsShown(),'zone detail tabs visible')
+check(rows()[1].text.text:find('can accept now',1,true),'zone selection opens status list')
+check(rows()[1].text.text:find('Quest level 40',1,true) and rows()[1].text.text:find('Requires level 35',1,true),'quest difficulty and acceptance levels distinct')
+local locked=false
+for _,r in ipairs(rows()) do if r:IsShown() and r.text.text:find('cannot accept',1,true) then locked=true end end
+check(locked,'level-locked quests visible in zone list')
+local tabRequests=requests
+click(pickups)
+check(requests==tabRequests,'tab switch reuses completed query')
+check(rows()[1].zone==nil and rows()[1].chain and rows()[1].mouse,'outside rows support chain preview even without map coordinates')
+check(rows()[1].text.text:find('Desolace',1,true) and rows()[1].text.text:find('2 follow-up',1,true),'pickup locations and chain detail visible')
+scroll:SetVerticalScroll(scroll.child.height-scroll.height)
+local lastPickup=false
+for _,r in ipairs(rows()) do if r:IsShown() and r.text.text:find('Giver 40 -',1,true) then lastPickup=true end end
+check(lastPickup,'last pickup accessible without slash pagination')
+click(choose)
+check(pending.command=='zones' and search:IsShown(),'choose button opens searchable selector')
+local savedRecords=P.records
+P.records=nil
+respond({kind='zones',rows=P.FindZones(''),search=''})
+check(rows()[1].zone~=nil,'zone picker works before quest metadata is built')
+P.records=savedRecords
+check(#rows()<=11,'500-zone selector keeps frame count bounded')
+search:SetText('River'); search.scripts.OnTextChanged(search,true)
+check(rows()[1].zone==16591,'search filters selector by name')
+check(scroll:GetVerticalScroll()==0,'filter resets scrolling')
+local beforeRequests=requests
+search:SetText('No matching zone'); search.scripts.OnTextChanged(search,true)
+check(rows()[1].text.text:find('No matching zone',1,true),'empty search explained')
+check(requests==beforeRequests,'search filters cached names without quest scans')
+search:SetText('River'); search.scripts.OnTextChanged(search,true)
+search.scripts.OnEnterPressed(search)
+check(pending.command=='zone' and pending.argument=='16591','Enter selects a single match')
+respond({kind='zone',zone=16591,name='Riverglades',quests={},counts=emptyCounts,rows={}})
+check(rows()[1].text.text:find('No known relevant',1,true),'empty zone status result explained')
+click(pickups)
+check(rows()[1].text.text:find('No known eligible',1,true),'empty inbound result explained')
+click(refresh)
+check(pending.command=='zone' and pending.argument=='16591','refresh repeats selected destination')
+respond(nil,'Use the planner after combat.')
+check(rows()[1].text.text:find('after combat',1,true) and refresh.enabled,'query error displayed with retry')
+click(best)
+local oldCallback=pending.callback
+click(panel.CloseButton)
+check(not panel:IsShown() and not pending and cancelled==1,'closing cancels owned query')
+oldCallback(recommendations)
+check(not panel:IsShown(),'late result cannot reopen panel')
+click(launcher)
+check(pending.command=='next','reopening refreshes last view')
+respond(recommendations)
+click(choose); respond({kind='zones',rows=P.FindZones(''),search=''})
+search.scripts.OnEscapePressed(search)
+check(not panel:IsShown(),'Escape in search closes panel')
+click(launcher)
+check(panel:IsShown(),'minimap icon reopens panel')
+check(not pending,'reopening completed view uses cached page without request')
+check(#rows()<=11,'repeated views reuse widget pool')
+for _,f in ipairs(frames) do check(f.scripts.OnUpdate==nil,'no UI frame has a polling script') end
+-- A single long pickup remains scrollable instead of truncating its text.
+click(best); respond(recommendations); click(rows()[1])
+local long={}
+for i=1,120 do long[i]='Long pickup location '..i..' - Stranglethorn Vale' end
+respond({kind='zone',zone=16591,name='Riverglades',quests={},counts=emptyCounts,rows={{id=1,pickups=long,route={destination=2,reason='turn-in',hops=1}}}})
+click(pickups)
+check(scroll.child.height>scroll.height,'long quest detail grows scroll extent')
+check(rows()[1].text.text:find('location 120',1,true),'long pickup detail is not truncated')
+scroll:SetVerticalScroll(scroll.child.height-scroll.height)
+check(rows()[1]:IsShown(),'oversized row stays rendered while scrolled to its bottom')
+-- Filter through the real controls; gather every scrollable row, not just the
+-- initial viewport. No filter click should schedule another planner request.
+local remaining,all,active,available,lockedFilter=control('Not completed'),control('All'),control('Active'),control('Available'),control('Locked')
+check(not remaining:IsShown(),'status filters hidden in outside pickups')
+local filtered={kind='zone',zone=16591,name='Riverglades',level=40,rows=inbound.rows,quests={},
+    counts={active=1,available=1,future=1,ready=1,completed=1}}
+for id,status in ipairs({'active','available','future','ready','completed'}) do
+    P.records[id]={name='Test '..status,level=40,minimum=35}
+    filtered.quests[id]={id=id,status=status,destination='zone quest'}
+end
+click(refresh); respond(filtered); click(zoneQuests)
+local function listed()
+    local texts={}
+    for offset=0,scroll.child.height,40 do
+        scroll:SetVerticalScroll(math.min(offset,math.max(0,scroll.child.height-scroll.height)))
+        for _,row in ipairs(rows()) do if row:IsShown() then texts[row.text.text]=true end end
+    end
+    local result={}; for text in pairs(texts) do result[#result+1]=text end
+    return table.concat(result,'\n')
+end
+local filterRequests=requests
+local text=listed()
+check(remaining:IsShown() and not remaining.enabled,'not-completed filter selected by default')
+check(not text:find('Test completed',1,true) and text:find('Test ready',1,true),'default hides turned-in quests but retains ready quests')
+click(all); text=listed()
+check(text:find('Test completed',1,true),'All restores completed history')
+click(active); text=listed()
+check(text:find('Test active',1,true) and text:find('Test ready',1,true),'Active includes active and ready-to-turn-in quests')
+check(not text:find('Test available',1,true) and not text:find('Test future',1,true) and not text:find('Test completed',1,true),'Active excludes other statuses')
+check(scroll:GetHeight()==238,'filter row reserves space above the list')
+click(available); text=listed()
+check(text:find('Test available',1,true) and not text:find('Test active',1,true) and not text:find('Test future',1,true),'Available shows only available quests')
+click(lockedFilter); text=listed()
+check(text:find('Test future',1,true) and not text:find('Test available',1,true) and not text:find('Test completed',1,true),'Locked shows only future quests')
+check(requests==filterRequests,'filter changes never trigger a new quest scan')
+check(scroll:GetVerticalScroll()==0,'short filtered result resets to top')
+click(pickups)
+check(not lockedFilter:IsShown() and scroll:GetHeight()==271,'outside pickups hides filters and regains list space')
+click(zoneQuests)
+check(not lockedFilter.enabled,'tab switch preserves selected filter')
+click(refresh)
+check(not lockedFilter:IsShown(),'filters hidden during pending refresh')
+respond(filtered)
+check(not lockedFilter.enabled and listed():find('Test future',1,true),'refresh preserves filter and renders new data')
+local noLocked={kind='zone',zone=16591,name='Riverglades',level=40,rows={},
+    quests={{id=5,status='completed',destination='zone quest'}},
+    counts={active=0,available=0,future=0,ready=0,completed=1}}
+click(refresh); respond(noLocked)
+check(rows()[1].text.text:find('No quests match this filter',1,true),'empty filter distinguished from empty zone')
+click(all)
+check(rows()[1].text.text:find('Test completed',1,true),'All recovers from empty filtered results')
+click(remaining)
+local reopenRequests=requests
+local reopenScroll=scroll:GetVerticalScroll()
+click(panel.CloseButton); click(launcher)
+check(not pending and requests==reopenRequests and scroll:GetVerticalScroll()==reopenScroll,'reopening preserves cached page and scroll position')
+check(not remaining.enabled and not listed():find('Test completed',1,true),'filter retained after closing and reopening')
+click(best); respond(recommendations)
+check(not remaining:IsShown(),'filters do not affect recommendations')
+click(rows()[1]); respond(filtered)
+check(not remaining.enabled,'filter retained when choosing another zone')
+-- Level changes invalidate once; hidden windows remain idle until next opened.
+local beforeLevel=invalidations
+events.scripts.OnEvent(events,'PLAYER_LEVEL_UP',41)
+check(invalidations==beforeLevel+1 and pending.command=='zone','visible level-up refreshes current query')
+respond(filtered)
+click(panel.CloseButton)
+events.scripts.OnEvent(events,'PLAYER_LEVEL_UP',42)
+check(not pending,'hidden level-up does no scanning')
+click(launcher); check(pending~=nil,'opening after level-up requests new snapshot'); respond(filtered)
+uiCombat=true
+events.scripts.OnEvent(events,'PLAYER_LEVEL_UP',43)
+check(not pending,'level-up refresh deferred during combat')
+uiCombat=false
+events.scripts.OnEvent(events,'PLAYER_REGEN_ENABLED')
+check(pending~=nil,'deferred refresh resumes after combat'); respond(filtered)
+-- Clickable outside rows pass the correct source, cycle sources, and keep the
+-- current cached page when opening the map temporarily hides the panel.
+local shownLocation, pinCleared, mapFails
+P.ShowPickup=function(_,location) shownLocation=location; if mapFails then return false,'Map blocked' end; return true end
+P.ClearMapPin=function() pinCleared=true; return true end
+local locations={{label='Desolace source'},{label='STV source'}}
+filtered.rows={{id=1,pickups={'Giver - Desolace'},locations=locations,route={destination=2,reason='turn-in',hops=1}}}
+click(refresh); respond(filtered); click(pickups)
+local mapRequests=requests
+check(rows()[1].mouse and rows()[1].pickup,'outside quest with coordinates clickable')
+click(rows()[1])
+check(shownLocation==locations[1] and not panel:IsShown(),'click opens first known pickup map and dismisses panel')
+click(launcher)
+check(requests==mapRequests and not pending,'return from map preserves cached outside list')
+click(rows()[1]); check(shownLocation==locations[2],'second click cycles another pickup location')
+click(launcher); click(control('Clear map pin')); check(pinCleared,'clear button removes owned pin')
+mapFails=true; click(rows()[1])
+check(panel:IsShown(),'map failure keeps panel open')
+local mapError=false
+for _,f in ipairs(frames) do if f.parent==panel and f.text=='Map blocked' then mapError=true end end
+check(mapError,'map failure explained in panel')
+rows()[1].scripts.OnClick(rows()[1],'RightButton')
+check(pending.command=='chain' and pending.argument=='1','right-click outside quest requests its chain')
+local chainData={kind='chain',id=1,level=40,rows={
+    {id=1,status='available',depth=0,prerequisites={},optional=true,zoneName='Desolace'},
+    {id=2,status='future',depth=1,from=1,prerequisites={{id=1,exact=true}},zoneName='Riverglades',exclusive=true}}}
+respond(chainData)
+check(rewardWatch==chainData.rows and rewardChanged,'reward loading only watches opened chain')
+local chainText=listed()
+check(chainText:find('Optional breadcrumb',1,true) and chainText:find('Follows:',1,true),'chain links and optional lead-in visible')
+check(chainText:find('Requires all completed:',1,true) and chainText:find('exact quest required',1,true),'additional requirements visible')
+check(chainText:find('XP estimate at your level: 2500',1,true) and chainText:find('Money: 1g 23s 45c',1,true),'XP and money rewards displayed')
+check(chainText:find('Guaranteed items: Reward sword',1,true) and chainText:find('Choose one: Choice shield; Choice staff',1,true),'guaranteed and choice rewards distinguished')
+check(chainText:find('+250 Stormwind',1,true),'base reputation reward visible')
+local rewardScroll=scroll:GetVerticalScroll()
+rewardChanged()
+check(scroll:GetVerticalScroll()==rewardScroll,'client reward updates preserve scroll')
+click(rows()[1]); check(rewardRetries==1,'clicking chain step retries its client rewards')
+local chainRequests=requests
+click(panel.CloseButton); check(not rewardWatch,'closing chain stops reward requests and watcher')
+click(launcher)
+check(requests==chainRequests and rewardWatch==chainData.rows,'reopening cached chain avoids planner scan and resumes reward watcher')
+click(control('Back to pickups'))
+check(not rewardWatch and pending.command=='zone' and pending.argument=='16591','back returns to original outside zone and stops reward work')
+respond(filtered)
+print('QuestOverlap UI: '..checks..' checks passed; '..#rows()..' pooled rows for 503 zones.')

@@ -1,0 +1,15 @@
+{
+  "name": "questoverlap",
+  "version": "1.7.0",
+  "private": true,
+  "description": "Development checks for the WoW Forever QuestOverlap addon",
+  "scripts": {
+    "test": "node scripts/validate.mjs",
+    "test:forever": "node scripts/validate.mjs --forever",
+    "release:check": "node scripts/check-release.mjs"
+  },
+  "dependencies": {
+    "fengari-node-cli": "0.1.0",
+    "luaparse": "0.3.1"
+  }
+}

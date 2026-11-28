@@ -1,0 +1,7 @@
+node_modules/
+.tool-cache/
+dist/
+backups/
+*.log
+.env
+.env.*

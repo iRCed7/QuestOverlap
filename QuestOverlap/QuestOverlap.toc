@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: QuestOverlap
+## Notes: Mob quest overlaps, next-zone recommendations, and cross-zone quest pickups.
+## Author: QuestOverlap
+## Version: 1.7.0
+## SavedVariables: QuestOverlapDB
+## Dependencies: Questie, QuestieDB
+## Category: Quests
+
+Core.lua
+Tooltip.lua
+Rewards.lua
+Planner.lua
+UI.lua
