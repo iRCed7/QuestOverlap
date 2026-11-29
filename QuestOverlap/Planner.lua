@@ -715,6 +715,22 @@ function P.Cached(command, argument)
     if data and (data.kind == "zones" or data.stateRevision == stateRevision) then return data end
 end
 
+-- Result tables contain only plain, acyclic data. Preserve object identity when
+-- an unrelated character change produces exactly the same visible result.
+local function sameResult(a, b)
+    if type(a) ~= type(b) then return false end
+    if type(a) ~= "table" then return a == b end
+    for key, value in pairs(a) do
+        if key ~= "stateRevision" and not sameResult(value, b[key]) then return false end
+        coroutine.yield()
+    end
+    for key in pairs(b) do
+        if key ~= "stateRevision" and a[key] == nil then return false end
+        coroutine.yield()
+    end
+    return true
+end
+
 local function queryJob(current)
     local data = P.Query(current.command, current.argument, current.level, coroutine.yield)
     if current.previous and data.kind == "next" then
@@ -727,13 +743,21 @@ local function queryJob(current)
         data.rows = rows
     end
     data.stateRevision = current.stateRevision
+    if current.previous and sameResult(data, current.previous) then
+        -- Only acknowledge the revision in finish(), once the worker knows it
+        -- still represents current state. Never mutate a snapshot mid-query.
+        return current.previous
+    end
     return data
 end
 
 local frame, job = CreateFrame("Frame"), nil
 local function finish(data, err)
     local callback = job and job.callback
-    if data and job and job.cacheKey and job.generation == generation then cache[job.cacheKey] = data end
+    if data and job and job.cacheKey and job.generation == generation then
+        data.stateRevision = job.stateRevision
+        cache[job.cacheKey] = data
+    end
     job = nil
     frame:SetScript("OnUpdate", nil)
     -- Clear ownership before invoking a callback which might start another query.

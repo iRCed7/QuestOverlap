@@ -73,6 +73,30 @@ local function active(id)
     return Q.Call(C_QuestLog.IsOnQuest, id)
 end
 
+-- Questie's Forever acceptance registry includes collapsed/hidden log entries.
+-- Probe only logged IDs and readiness, never objectives or the quest database.
+function Q.QuestLogSignature()
+    if not Q.activeQuests and QuestieLoader then
+        Q.activeQuests = Q.Call(QuestieLoader.ImportModule, QuestieLoader, "ActiveQuests")
+    end
+    local logged = Q.activeQuests and Q.Call(Q.activeQuests.GetAll)
+    if type(logged) ~= "table" then return nil end
+    local parts, count = {}, 0
+    for id in pairs(logged) do
+        count = count + 1
+        if count > 128 or not Q.Public(id) or type(id) ~= "number" or id <= 0 or id >= math.huge then return nil end
+        local present = active(id)
+        if type(present) ~= "boolean" then return nil end
+        if present then
+            local ready = Q.Call(C_QuestLog.ReadyForTurnIn, id)
+            if type(ready) ~= "boolean" then return nil end
+            parts[#parts + 1] = id .. (ready and ":ready" or ":active")
+        end
+    end
+    table.sort(parts)
+    return table.concat(parts, ";")
+end
+
 -- Check permanent exclusions before IsDoableVerbose: its first failure can be
 -- "level too low", hiding a later check for an already completed follow-up.
 local function excluded(id, level)

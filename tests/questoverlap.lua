@@ -82,6 +82,31 @@ assert(load(fixture.states,'states','t',env))()
 for name,source in pairs(fixture.functions) do assert(load(source,name,'t',env))() end
 assert(loadfile('QuestOverlap/Core.lua'))('QuestOverlap',Q)
 Q.Bind(db,player,corrections,blacklist,tracker)
+-- A small acceptance/readiness probe ignores progress, ordering, and collapsed
+-- headers. It must never read the quest database or restricted values.
+local logged={[801]={},[802]={}}
+Q.activeQuests={GetAll=function() return logged end}
+on[801],on[802]=true,true
+local signature=Q.QuestLogSignature()
+same(signature,'801:active;802:active','log signature includes known accepted quest IDs')
+logged={[802]={},[801]={}}
+same(Q.QuestLogSignature(),signature,'acceptance registry ordering does not trigger refresh')
+native[801]={{numFulfilled=3,numRequired=10}}
+same(Q.QuestLogSignature(),signature,'objective count progress does not alter planner status signature')
+ready[801]=true
+same(Q.QuestLogSignature(),'801:ready;802:active','ready-to-turn-in transition detected')
+on[801]=false
+same(Q.QuestLogSignature(),'802:active','removed quest ignored before Questie registry catches up')
+local savedReady=C_QuestLog.ReadyForTurnIn
+C_QuestLog.ReadyForTurnIn=function() return secret end
+same(Q.QuestLogSignature(),nil,'restricted readiness does not fabricate a change')
+C_QuestLog.ReadyForTurnIn=savedReady
+logged=secretTable
+same(Q.QuestLogSignature(),nil,'restricted acceptance table is not accessed')
+logged={}; for id=1,129 do logged[id]={} end
+same(Q.QuestLogSignature(),nil,'unexpectedly oversized registry is bounded')
+Q.activeQuests=nil
+on[801],on[802],ready[801],native[801]=nil,nil,nil,nil
 local function quest(id,fields)
     local row = {[1]='Test quest '..id,[4]=1,[5]=10,[2]={},[3]={},[10]={}}
     for field,value in pairs(fields or {}) do row[keys.Quest[field]]=value end

@@ -6,12 +6,12 @@ A lightweight quest-planning addon powered by the **Forever builds of Questie an
 - Find zones with quests around your level; filter a zone's quests by status.
 - Find outside pickups grouped by zone and giver, with clickable pickup map pins and summaries of potential destination quests, path level requirements and known reward examples.
 - Preview known follow-ups, prerequisites, XP, reputation, money and item rewards.
-- Open the native panel from a draggable minimap book icon. Quest events update status and counts using cached indexes; best-zone ordering stays fixed until level-up or manual Refresh.
+- Open the native panel from a draggable minimap book icon. Confirmed quest-status changes update counts using cached indexes; unchanged notifications cause no list reload or redraw; best-zone ordering stays fixed until level-up or manual Refresh.
 - Remember the selected zone/view, tab, filter, search and panel position per character across logins. Quest results are read fresh each login.
 
 ## Download and install
 
-Download **QuestOverlap-1.9.0.zip** from the [latest release](https://github.com/iRCed7/QuestOverlap/releases/latest), then extract the `QuestOverlap` folder into your Forever client's `Interface/AddOns` directory. Enable **QuestOverlap**, **Questie**, and **QuestieDB**, then restart the game or `/reload` after updating.
+Download **QuestOverlap-1.9.1.zip** from the [latest release](https://github.com/iRCed7/QuestOverlap/releases/latest), then extract the `QuestOverlap` folder into your Forever client's `Interface/AddOns` directory. Enable **QuestOverlap**, **Questie**, and **QuestieDB**, then restart the game or `/reload` after updating.
 
 Use the installable release ZIP, rather than GitHub's automatically generated source-code archive.
 
@@ -23,7 +23,7 @@ Click the minimap book icon. Choose a zone, then **Outside pickups**. Left-click
 
 Targets **WoW Forever Interface 16001**, developed against Questie **12.16.0** and QuestieDB **1.1.7**. Quest databases and libraries are supplied by those dependencies and are not bundled here. This is not a generic Classic addon.
 
-The current version passed **447 local automated checks** using the installed Forever database and simulated client state, plus Lua 5.1 syntax validation. Live-client rendering and server reward availability have not been verified by those tests. Missing database/client reward information is displayed explicitly.
+The current version passed **469 local automated checks** using the installed Forever database and simulated client state, plus Lua 5.1 syntax validation. Live-client rendering and server reward availability have not been verified by those tests. Missing database/client reward information is displayed explicitly.
 
 ## Development
 

@@ -4,7 +4,7 @@ local R = Q.Rewards
 local U -- The panel and its list rows are created only when first opened.
 local WIDTH, HEIGHT, CONTENT_WIDTH = 570, 500, 508
 local request, chooseZone, showChoices, showPickup, showChain
-local statusTimer, statesPending, scheduleStatusRefresh
+local statusTimer, statesPending, scheduleStatusRefresh, forceStatus, logSignature
 local function plain(value) return tostring(value or ""):gsub("|", "||") end
 local statusColors = {active = "ff33ff33", ready = "ff33ff33", available = "ffffff00", future = "ffaaaaaa", completed = "ff888888"}
 local filterOptions = {{"remaining", "Not completed", 130}, {"all", "All", 55},
@@ -165,7 +165,7 @@ local function showResult(data)
         U.heading:SetText("Best zones for level " .. data.level)
         U.description:SetText("Quest levels " .. math.max(1, data.level - 3) .. "-" .. (data.level + 3) .. ". Click a zone to check quests and acceptance requirements.")
         for i, row in ipairs(data.rows) do
-            items[#items + 1] = {zone = row.zone, text = "|cffffcc00" .. (i == 1 and "Recommended: " or "") .. plain(row.name)
+            items[#items + 1] = {key = "zone:" .. row.zone, zone = row.zone, text = "|cffffcc00" .. (i == 1 and "Recommended: " or "") .. plain(row.name)
                 .. "|r\n" .. row.total .. " quests  -  " .. row.available .. " available, " .. row.active .. " in your log"}
         end
         U.status:SetText(#items .. " zones. Counts update with quests; order stays saved until level-up or Refresh.")
@@ -189,7 +189,7 @@ local function showResult(data)
             if row.parentQuest and row.parentQuest > 0 then lines[#lines + 1] = "Requires active: " .. questName(row.parentQuest) end
             if row.enablingQuest and row.enablingQuest > 0 then lines[#lines + 1] = "Requires active or completed: " .. questName(row.enablingQuest) end
             rewardLines(row.id, lines)
-            items[#items + 1] = {text = table.concat(lines, "\n"), rewardID = row.id}
+            items[#items + 1] = {key = "quest:" .. row.id, text = table.concat(lines, "\n"), rewardID = row.id}
         end
         U.status:SetText(#data.rows .. " known steps. Rewards are per quest, not a combined total across alternative branches.")
         if #items == 0 then items[1] = {text = "No eligible chain steps remain in the known database. Return to Outside pickups or Refresh."} end
@@ -210,7 +210,7 @@ local function showResult(data)
                     if giver then lines[#lines + 1] = plain(giver) end
                 end
                 lines[#lines + 1] = "|cffaaaaaaZone relevance: " .. plain(row.destination) .. "|r"
-                items[#items + 1] = {text = table.concat(lines, "\n")}
+                items[#items + 1] = {key = "quest:" .. row.id, text = table.concat(lines, "\n")}
             end
         end
         U.status:SetText("Saved at level " .. (data.level or "?") .. ". Showing " .. #items .. " of " .. #data.quests .. " quests. "
@@ -250,7 +250,7 @@ local function showResult(data)
             lines[#lines + 1] = mapped and "|cffffcc00Click to show pickup on map (" .. #row.locations .. " locations)|r"
                 or "|cffaaaaaaPickup coordinates unknown|r"
             lines[#lines + 1] = "|cffffcc00Right-click: Chain & rewards|r"
-            items[#items + 1] = {text = table.concat(lines, "\n"), pickup = mapped and row or nil, chain = row.id}
+            items[#items + 1] = {key = "quest:" .. row.id, text = table.concat(lines, "\n"), pickup = mapped and row or nil, chain = row.id}
         end
         U.status:SetText(#data.rows .. " unique pickups. Multiple sources stay on one entry; quest events update availability.")
         if #items == 0 then items[1] = {text = "No known eligible outside pickups.\nLocked, completed, already accepted, and unknown-location quests are omitted."} end
@@ -258,12 +258,27 @@ local function showResult(data)
     showItems(items)
 end
 
+local function updateResult(data)
+    -- Capture at delivery time: the player may have scrolled during the query.
+    local scroll, anchor, within = U.scroll:GetVerticalScroll()
+    for _, item in ipairs(U.items) do
+        if item.offset + item.height > scroll then
+            anchor, within = item.key, scroll - item.offset; break
+        end
+    end
+    showResult(data)
+    if anchor then
+        for _, item in ipairs(U.items) do
+            if item.key == anchor then scroll = item.offset + math.min(within, item.height - 1); break end
+        end
+    end
+    U.scroll:SetVerticalScroll(math.max(0, math.min(scroll, math.max(0, U.content:GetHeight() - U.scroll:GetHeight()))))
+end
+
 local function watchRewards(data, serial)
     R.Watch(data.rows, function()
-        if serial == U.serial and U.frame:IsShown() and U.data == data then
-            local scroll = U.scroll:GetVerticalScroll()
-            showResult(data)
-            U.scroll:SetVerticalScroll(math.min(scroll, math.max(0, U.content:GetHeight() - U.scroll:GetHeight())))
+        if serial == U.serial and U.frame:IsShown() and U.data.kind == "chain" and U.data.id == data.id then
+            updateResult(U.data)
         end
     end)
 end
@@ -287,31 +302,29 @@ local function busy(value)
     U.refresh:SetEnabled(not value)
 end
 
-request = function(command, argument, preserveScroll)
+request = function(command, argument)
     if statusTimer then statusTimer:Cancel(); statusTimer = nil end
     R.Stop()
+    U.autoBusy = nil
+    if not statesPending then logSignature = Q.QuestLogSignature() end
     U.levelRefreshPending = nil
     U.serial = U.serial + 1
     local serial = U.serial
-    local scroll = preserveScroll and U.scroll:GetVerticalScroll()
     U.command, U.argument = command, argument
     saveView()
     U.search:ClearFocus()
     busy(true)
-    if preserveScroll then U.status:SetText("Updating quest status...")
-    else
-        U.search:SetShown(command == "zones")
-        U.searchLabel:SetShown(command == "zones")
-        U.zoneQuests:Hide()
-        U.pickups:Hide()
-        U.clearPin:Hide()
-        U.back:SetShown(command == "chain")
-        showFilters(false)
-        U.heading:SetText(command == "next" and "Best zones" or command == "zones" and "Choose a destination" or "Outside pickups")
-        U.description:SetText("Checking quests...")
-        U.status:SetText("Working in short batches. Closing this window cancels the request.")
-        showItems({})
-    end
+    U.search:SetShown(command == "zones")
+    U.searchLabel:SetShown(command == "zones")
+    U.zoneQuests:Hide()
+    U.pickups:Hide()
+    U.clearPin:Hide()
+    U.back:SetShown(command == "chain")
+    showFilters(false)
+    U.heading:SetText(command == "next" and "Best zones" or command == "zones" and "Choose a destination" or "Outside pickups")
+    U.description:SetText("Checking quests...")
+    U.status:SetText("Working in short batches. Closing this window cancels the request.")
+    showItems({})
     P.Request(command, argument or "", function(data, err)
         if serial ~= U.serial or not U.frame:IsShown() then return end
         busy(false)
@@ -321,7 +334,6 @@ request = function(command, argument, preserveScroll)
             showItems({{text = plain(err)}})
         else
             showResult(data)
-            if scroll then U.scroll:SetVerticalScroll(math.min(scroll, math.max(0, U.content:GetHeight() - U.scroll:GetHeight()))) end
             if data.kind == "chain" then watchRewards(data, serial) end
             if Q.Call(InCombatLockdown) and P.Cached(command, argument) ~= data then
                 U.levelRefreshPending = true
@@ -456,6 +468,7 @@ local function createPanel()
         if statusTimer then statusTimer:Cancel(); statusTimer = nil end
         U.serial = U.serial + 1
         P.Cancel(U)
+        U.autoBusy = nil
         R.Stop()
         busy(false)
         U.search:ClearFocus()
@@ -470,6 +483,7 @@ function Q.ToggleUI()
     U.frame:Show()
     if not U.data or P.Cached(U.command, U.argument) ~= U.data then request(U.command, U.argument)
     elseif U.data.kind == "chain" then watchRewards(U.data, U.serial) end
+    if statesPending then scheduleStatusRefresh() end
 end
 
 -- Reuse the Forever Questie dependency's round minimap icon implementation.
@@ -484,26 +498,58 @@ local questEvents = {QUEST_ACCEPTED = true, QUEST_REMOVED = true, QUEST_TURNED_I
 for event in pairs(questEvents) do launcherEvents:RegisterEvent(event) end
 local function refreshStatuses()
     statusTimer = nil
-    statesPending = nil
     if not U or not U.frame:IsShown() or U.command == "zones" then return end
-    -- A page opened during the delay may have read pre-settlement Questie data.
+    if Q.Call(InCombatLockdown) then return end -- Pending flag resumes after combat.
+    local signature = Q.QuestLogSignature()
+    -- Restricted/transient log state must not replace a usable list with an
+    -- incomplete one. Retain the hint for the next real event, without polling.
+    if signature == nil then return end
+    local changed = forceStatus or signature ~= logSignature
+    logSignature = signature
+    statesPending, forceStatus = nil, nil
+    if not changed then return end
     P.MarkStatesDirty()
-    if U.busy then return end -- The running worker will retry its live state.
-    if Q.Call(InCombatLockdown) then U.levelRefreshPending = true; return end
-    request(U.command, U.argument, true)
+    if U.busy or U.autoBusy then return end -- Running worker retries only actual changes.
+    if not U.data then request(U.command, U.argument); return end
+    local serial = U.serial
+    U.autoBusy = true
+    -- Background status work leaves controls, text and reward requests alone.
+    P.Request(U.command, U.argument or "", function(data, err)
+        if serial ~= U.serial or not U.frame:IsShown() then return end
+        U.autoBusy = nil
+        if not data then
+            if Q.Call(InCombatLockdown) then statesPending, forceStatus = true, true
+            else U.status:SetText("Status update deferred. Use Refresh to retry.") end
+            return
+        end
+        if data == U.data then return end
+        local previous = U.data
+        updateResult(data)
+        if data.kind == "chain" then
+            local sameIDs = #data.rows == #previous.rows
+            if sameIDs then
+                for i, row in ipairs(data.rows) do
+                    if row.id ~= previous.rows[i].id then sameIDs = false; break end
+                end
+            end
+            if not sameIDs then watchRewards(data, serial) end
+        end
+    end, U, true)
 end
 scheduleStatusRefresh = function()
     if U and U.frame:IsShown() and U.command ~= "zones" and not statusTimer then
-        if Q.Call(InCombatLockdown) then U.levelRefreshPending = true
-        else statusTimer = C_Timer.NewTimer(1.2, refreshStatuses) end
+        if not Q.Call(InCombatLockdown) then statusTimer = C_Timer.NewTimer(1.2, refreshStatuses) end
     end
 end
 launcherEvents:SetScript("OnEvent", function(self, event, addon)
     if questEvents[event] then
-        P.MarkStatesDirty()
         statesPending = true
-        -- Questie's Forever adapter also waits for delayed turn-in state. A
-        -- single coalesced timer handles event bursts; hidden panels stay idle.
+        if event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN" then
+            forceStatus = true
+            -- Wait after the last lifecycle event, as Questie's completion
+            -- cache does. Routine log notifications cannot keep extending it.
+            if statusTimer then statusTimer:Cancel(); statusTimer = nil end
+        end
         scheduleStatusRefresh()
         return
     elseif event == "PLAYER_LOGOUT" then saveView(); savePosition(); return
@@ -519,6 +565,7 @@ launcherEvents:SetScript("OnEvent", function(self, event, addon)
             U.levelRefreshPending = nil
             if U.frame:IsShown() then request(U.command, U.argument) end
         end
+        if statesPending then scheduleStatusRefresh() end
         return
     end
     if addon ~= "QuestOverlap" then return end

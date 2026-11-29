@@ -360,6 +360,11 @@ T.completed[1100000],T.completed[1100003]=nil,nil
 P.MarkStatesDirty()
 P.Request('zone','20',function(data) refreshedResult=data end,uiOwner,true); drain()
 check(refreshedResult.counts.completed==1,'subsequent event refresh does not retain stale completion counts')
+local unchangedResult=refreshedResult
+P.MarkStatesDirty()
+P.Request('zone','20',function(data) refreshedResult=data end,uiOwner,true); drain()
+same(refreshedResult,unchangedResult,'unchanged query reuses snapshot identity to suppress redraws')
+same(P.Cached('zone','20'),unchangedResult,'unchanged snapshot acknowledges the new revision')
 
 -- The pin uses raw spawn coordinates with their own map, never parent-zone
 -- coordinates; unknown positions and opposing-faction givers are not invented.

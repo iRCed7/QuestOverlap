@@ -11,6 +11,7 @@ function methods:GetCenter() return self.centerX or 960,self.centerY or 540 end
 function methods:SetPoint(...) self.points[#self.points+1]={...} end
 function methods:ClearAllPoints() self.points={} end
 function methods:SetText(text)
+    self.textSets=(self.textSets or 0)+1
     self.text=text
     if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self,false) end
 end
@@ -129,13 +130,15 @@ end}
 local dirty=0
 function P.MarkStatesDirty() cached={}; dirty=dirty+1 end
 InCombatLockdown=function() return uiCombat end
-local rewardWatch,rewardChanged,rewardRetries=nil,nil,0
+local rewardWatch,rewardChanged,rewardRetries,rewardStarts,rewardStops=nil,nil,0,0,0
 local R={Read=function() return {xp=2500,money=12345,reputation={{name='Stormwind',value=250}},
     items={{name='Reward sword',count=1}},choices={{name='Choice shield',count=1},{name='Choice staff',count=1}},itemsKnown=true,choicesKnown=true} end,
-    Stop=function() rewardWatch,rewardChanged=nil,nil end,
-    Watch=function(rows,callback) rewardWatch,rewardChanged=rows,callback end,
+    Stop=function() rewardStops=rewardStops+1; rewardWatch,rewardChanged=nil,nil end,
+    Watch=function(rows,callback) rewardStarts=rewardStarts+1; rewardWatch,rewardChanged=rows,callback end,
     Retry=function() rewardRetries=rewardRetries+1 end}
-local Q={Planner=P,Rewards=R,Giver=function() return 'From Known Giver - Riverglades' end,Call=function(fn,...) return fn(...) end}
+local logStamp,logReads='1:active',0
+local Q={Planner=P,Rewards=R,Giver=function() return 'From Known Giver - Riverglades' end,Call=function(fn,...) return fn(...) end,
+    QuestLogSignature=function() logReads=logReads+1; return logStamp end}
 assert(loadfile('QuestOverlap/UI.lua'))('QuestOverlap',Q)
 local events=frames[#frames]
 events.scripts.OnEvent(events,'ADDON_LOADED','AnotherAddon')
@@ -383,6 +386,23 @@ local chainRequests=requests
 click(panel.CloseButton); check(not rewardWatch,'closing chain stops reward requests and watcher')
 click(launcher)
 check(requests==chainRequests and rewardWatch==chainData.rows,'reopening cached chain avoids planner scan and resumes reward watcher')
+local chainStarts,chainStops,chainChecks=rewardStarts,rewardStops,requests
+for i=1,100 do events.scripts.OnEvent(events,'QUEST_LOG_UPDATE') end
+timers[#timers].callback()
+check(requests==chainChecks and rewardStarts==chainStarts and rewardStops==chainStops,'unchanged log burst neither queries nor restarts chain rewards')
+events.scripts.OnEvent(events,'QUEST_TURNED_IN',777)
+timers[#timers].callback(); respond(chainData)
+check(rewardStarts==chainStarts and rewardStops==chainStops,'unchanged chain result keeps existing reward watcher')
+local changedChain={kind='chain',id=1,level=40,rows={
+    {id=1,status='ready',depth=0,prerequisites={},optional=true,zoneName='Desolace'},chainData.rows[2]}}
+logStamp='1:ready'
+events.scripts.OnEvent(events,'QUEST_WATCH_UPDATE',1)
+timers[#timers].callback(); respond(changedChain)
+check(rewardStarts==chainStarts and rewardStops==chainStops,'readiness-only chain change keeps reward queue running')
+rewardChanged()
+check(listed():find('Ready to turn in',1,true),'existing reward callback renders the latest chain state')
+logStamp='1:active'
+timers={} -- Isolate the subsequent event-burst scenario.
 click(control('Back to pickups'))
 check(not rewardWatch and pending.command=='zone' and pending.argument=='16591','back returns to original outside zone and stops reward work')
 respond(filtered)
@@ -394,11 +414,11 @@ scroll:SetVerticalScroll(80)
 local liveRequests,oldDirty=requests,dirty
 events.scripts.OnEvent(events,'QUEST_ACCEPTED',123)
 events.scripts.OnEvent(events,'QUEST_LOG_UPDATE')
-check(requests==liveRequests and dirty==oldDirty+2,'events invalidate state without synchronous scans')
+check(requests==liveRequests and dirty==oldDirty,'notifications alone do not invalidate cached pages')
 check(#timers==1 and timers[1].delay>=1,'event burst coalesced while Forever turn-in state settles')
 timers[1].callback()
 check(pending and requests==liveRequests+1,'one visible status request per event burst')
-check(rows()[1]:IsShown() and all:IsShown(),'live refresh leaves existing list and filters visible')
+check(rows()[1]:IsShown() and all:IsShown() and refresh.enabled,'background status refresh leaves list and controls usable')
 local running=pending
 events.scripts.OnEvent(events,'QUEST_LOG_UPDATE')
 timers[#timers].callback()
@@ -410,18 +430,65 @@ local cancelledTimer=timers[#timers]
 click(panel.CloseButton)
 check(cancelledTimer.cancelled,'closing cancels scheduled status refresh')
 local hiddenTimers=#timers
+local hiddenReads=logReads
 events.scripts.OnEvent(events,'QUEST_TURNED_IN',123)
+for i=1,1000 do events.scripts.OnEvent(events,'QUEST_LOG_UPDATE') end
 check(#timers==hiddenTimers and not pending,'hidden quest changes perform no planning or timer work')
-click(launcher); check(pending~=nil,'reopening refreshes dirty character status'); respond(filtered)
+check(logReads==hiddenReads,'hidden notification burst performs no quest-log probes')
+click(launcher); check(not pending,'reopening retains list while recent changes settle')
 check(#timers==hiddenTimers+1,'opening after a hidden event schedules one settlement check')
 timers[#timers].callback(); respond(filtered)
 hiddenTimers=#timers
 uiCombat=true
+logStamp='1:ready'
 events.scripts.OnEvent(events,'QUEST_WATCH_UPDATE',123)
 check(not pending and #timers==hiddenTimers,'quest refresh waits during combat')
 uiCombat=false; events.scripts.OnEvent(events,'PLAYER_REGEN_ENABLED')
-check(pending~=nil,'quest refresh resumes after combat'); respond(filtered)
+check(not pending,'combat end schedules a probe instead of immediately reloading the list')
 timers[#timers].callback(); respond(filtered)
+
+-- A thousand routine notifications across twenty windows should produce only
+-- twenty small probes, with zero planner queries, redraws or reward restarts.
+local restrictedRequests=requests
+logStamp=nil
+events.scripts.OnEvent(events,'QUEST_TURNED_IN',777)
+timers[#timers].callback()
+check(requests==restrictedRequests and not pending,'restricted log state retains current results without a query')
+logStamp='1:ready'
+events.scripts.OnEvent(events,'QUEST_LOG_UPDATE')
+timers[#timers].callback(); respond(filtered)
+check(requests==restrictedRequests+1,'next readable event preserves and processes the deferred turn-in')
+local noisyRequests,noisyDirty,noisyReads=requests,dirty,logReads
+local noisyText=rows()[1].text.textSets
+local noisyStarts,noisyStops=rewardStarts,rewardStops
+for burst=1,20 do
+    for i=1,50 do events.scripts.OnEvent(events,i%2==0 and 'QUEST_LOG_UPDATE' or 'QUEST_WATCH_UPDATE',123) end
+    timers[#timers].callback()
+end
+check(logReads-noisyReads==20,'1000 routine notifications coalesce into 20 bounded probes')
+check(requests==noisyRequests and dirty==noisyDirty,'unchanged probes leave all cached queries valid')
+check(rows()[1].text.textSets==noisyText,'unchanged probes perform zero row redraws')
+check(rewardStarts==noisyStarts and rewardStops==noisyStops,'unchanged probes do not touch reward loading')
+
+-- Use the scroll position at completion, and anchor by quest if statuses move
+-- rows. Do not pull the player back to where a background query started.
+local function topAnchor()
+    local top=scroll:GetVerticalScroll()
+    for _,r in ipairs(rows()) do
+        local offset=-(r.points[1] and r.points[1][5] or 0)
+        if r:IsShown() and offset<=top and offset+r.height>top then return r.text.text,top-offset end
+    end
+end
+events.scripts.OnEvent(events,'QUEST_TURNED_IN',777)
+timers[#timers].callback()
+scroll:SetVerticalScroll(30)
+local anchorText,anchorOffset=topAnchor()
+local reordered={kind='zone',zone=16591,name='Riverglades',level=40,rows=filtered.rows,counts=filtered.counts,
+    quests={filtered.quests[5],filtered.quests[1],filtered.quests[2],filtered.quests[3],filtered.quests[4]}}
+respond(reordered)
+local afterText,afterOffset=topAnchor()
+check(anchorText and afterText==anchorText and afterOffset==anchorOffset,'changed list preserves the quest being read after scrolling during a query')
+click(refresh); respond(filtered)
 
 -- Structured pickup groups do not duplicate quests; summaries show their
 -- potential destination work, path levels and per-quest reward examples.

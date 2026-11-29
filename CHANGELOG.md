@@ -2,6 +2,14 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.9.1 — Quiet automatic updates
+
+- Stop invalidating cached pages on every quest-log/objective notification. First compare the small accepted-quest registry and native turn-in readiness; ordinary kill/item progress does not recalculate zone lists.
+- Coalesce notifications into a single 1.2-second check. Acceptance, removal and turn-in events reset the settlement delay; hidden panels do no probes, timers or queries, and combat defers checks.
+- Run genuine status updates behind the current list without clearing it, disabling controls, clearing focus or stopping rewards. Reuse unchanged result objects to avoid redraws after unrelated quest changes.
+- Preserve the quest being read when rows move, using the player's scroll position when the result arrives rather than when the query started. Keep the reward watcher when chain IDs are unchanged.
+- Validation: 469 local automated checks, all 6,087 installed Forever quests and five Lua 5.1 syntax checks. Stress case: 1,000 unchanged notifications across 20 batches yield 20 small probes, zero planner queries, zero row redraws and zero reward restarts. A hidden-panel burst of 1,000 notifications performs no probes or timers. These tests do not measure live-game FPS.
+
 ## 1.9.0 — Live planning status and detour summaries
 
 - Update visible quest statuses and counts after acceptance, abandonment/removal, turn-in and quest-log/objective events. Coalesce event bursts for 1.2 seconds to allow Forever's delayed completion state to settle; keep the current list, filter and scroll while updating.
