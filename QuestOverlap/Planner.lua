@@ -331,31 +331,48 @@ end
 -- Totals are for one zone only. Traverse outside steps, but never charge their
 -- rewards to this zone. An ambiguous branch and its descendants are omitted
 -- conservatively, even if another root can also reach them.
-function P.RewardPlans(rows, tick)
+function P.RewardPlans(rows, tick, level)
     tick = tick or noop
+    level = level or Q.Call(UnitLevel, "player") or 0
     P.BuildChains(tick)
     local states, allowed, ambiguous, optional = {}, {}, {}, {}
     local function inspect(id)
         if allowed[id] ~= nil then return allowed[id] end
-        local state = Q.PlannerStatus(id)
+        local state, reason = Q.PlannerStatus(id)
         states[id] = state
         local record = P.records[id]
         allowed[id] = record ~= nil and state ~= nil
+            and (state == "completed" or (record.minimum or 0) <= level)
+            and (state ~= "future" or reason == "prerequisite" or reason == "prerequisites"
+                or reason == "parent quest" or reason == "finish breadcrumb")
             and not (Q.db.IsRepeatable and Q.db.IsRepeatable(id))
             and not (Q.db.IsDungeonQuest and Q.db.IsDungeonQuest(id))
             and not (Q.db.IsRaidQuest and Q.db.IsRaidQuest(id))
             and not (record.zone and Q.zoneDB.IsDungeonZone(record.zone))
         ambiguous[id] = next(Q.db.QueryQuestSingle(id, "exclusiveTo") or {}) ~= nil
         optional[id] = (Q.db.QueryQuestSingle(id, "breadcrumbForQuestId") or 0) > 0
+        if state == "future" then
+            -- IsDoableVerbose can stop at a prerequisite before these checks.
+            local spell = Q.db.QueryQuestSingle(id, "requiredSpell")
+            if spell and spell ~= 0 then
+                local known = Q.compat and Q.Call(Q.compat.IsSpellKnown, math.abs(spell))
+                if known == nil or (spell > 0) ~= known then allowed[id] = false end
+            end
+            local private = Q.db.private
+            if private and private.CheckAchievementRequirements
+                and Q.Call(private.CheckAchievementRequirements, private, id) ~= true then allowed[id] = false end
+        end
         return allowed[id]
     end
     for _, row in ipairs(rows) do
         local queue, seen, excluded, roots = {}, {}, {}, {}
         for _, id in ipairs(P.byZone[row.zone] or {}) do
-            if inspect(id) and states[id] == "available" then queue[#queue + 1] = {id = id}; roots[id] = true end
+            if inspect(id) and (states[id] == "available" or states[id] == "active" or states[id] == "ready") then
+                queue[#queue + 1] = {id = id}; roots[id] = true
+            end
             tick()
         end
-        local plan = {ids = {}, starts = 0, future = 0, omitted = 0, minimum = 0}
+        local plan = {ids = {}, starts = 0, active = 0, future = 0, omitted = 0, minimum = 0, stages = {}, logged = {}, zone = row.zone}
         local cursor = 1
         while cursor <= #queue do
             local node = queue[cursor]; cursor = cursor + 1
@@ -375,11 +392,86 @@ function P.RewardPlans(rows, tick)
         for id in pairs(excluded) do
             if P.records[id].zone == row.zone and states[id] ~= "completed" then plan.omitted = plan.omitted + 1 end
         end
-        for _, id in ipairs(sortedKeys(seen)) do
+        -- Resolve all prerequisites without changing Questie's completion data.
+        -- Stages prevent credit from a starter's kills being reused by its later quest.
+        local function finished(pre, alternatives)
+            pre = math.abs(pre)
+            inspect(pre)
+            if states[pre] == "completed" then return 0 end
+            if plan.stages[pre] then return plan.stages[pre] + 1 end
+            if alternatives then
+                for _, other in ipairs(Q.db.QueryQuestSingle(pre, "exclusiveTo") or {}) do
+                    inspect(other)
+                    if states[other] == "completed" then return 0 end
+                end
+            end
+        end
+        local function unlock(id)
+            local get, stage = Q.db.QueryQuestSingle, 0
+            local single, group = get(id, "preQuestSingle"), get(id, "preQuestGroup")
+            local linked = (single and #single > 0) or (group and #group > 0)
+            if single and #single > 0 then
+                local earliest
+                for _, pre in ipairs(single) do
+                    local at = finished(pre)
+                    if at then earliest = math.min(earliest or at, at) end
+                end
+                if not earliest then return nil end
+                stage = earliest
+            end
+            for _, pre in ipairs(group or {}) do
+                local at = finished(pre, pre > 0)
+                if not at then return nil end
+                stage = math.max(stage, at)
+            end
+            for _, field in ipairs({"parentQuest", "availableStartingWith"}) do
+                local pre = get(id, field)
+                if pre and pre > 0 then
+                    linked = true
+                    inspect(pre)
+                    if field == "parentQuest" and states[pre] == "completed" then return nil end
+                    local at = plan.stages[pre]
+                    if states[pre] == "active" or states[pre] == "ready"
+                        or (field == "availableStartingWith" and states[pre] == "completed") then at = 0 end
+                    if not at then return nil end
+                    stage = math.max(stage, at)
+                end
+            end
+            -- A next-quest/child edge alone is not proof of availability. The
+            -- queried status must be a prerequisite lock and a parent included.
+            if not linked then
+                local earliest
+                for _, pre in ipairs(P.previous[id] or {}) do
+                    local at = finished(pre)
+                    if at then earliest = math.min(earliest or at, at) end
+                end
+                if not earliest then return nil end
+                stage = math.max(stage, earliest)
+            end
+            return stage
+        end
+        local candidates = sortedKeys(seen)
+        for _, id in ipairs(candidates) do
+            if roots[id] and not excluded[id] and not optional[id] then plan.stages[id] = 0 end
+        end
+        local changed = true
+        while changed do
+            changed = false
+            for _, id in ipairs(candidates) do
+                if not plan.stages[id] and not excluded[id] and not optional[id] then
+                    local stage = states[id] == "completed" and 0 or unlock(id)
+                    if stage then plan.stages[id] = stage; changed = true end
+                end
+                tick()
+            end
+        end
+        for _, id in ipairs(candidates) do
             if not excluded[id] and not optional[id] and P.records[id].zone == row.zone
-                and (states[id] == "available" or states[id] == "future") then
+                and states[id] ~= "completed" and plan.stages[id] then
                 plan.ids[#plan.ids + 1] = id
-                if roots[id] then plan.starts = plan.starts + 1 else plan.future = plan.future + 1 end
+                if states[id] == "available" then plan.starts = plan.starts + 1
+                elseif states[id] == "active" or states[id] == "ready" then plan.active = plan.active + 1; plan.logged[id] = true
+                else plan.future = plan.future + 1 end
                 plan.minimum = math.max(plan.minimum, P.records[id].minimum or 0)
                 if Q.Rewards then Q.Rewards.Read(id) end -- Static XP only; no client requests.
             end
@@ -694,7 +786,7 @@ function P.Query(command, argument, level, tick)
     if command == "next" then
         P.Build(tick)
         local rows = P.Recommend(level, tick)
-        P.RewardPlans(rows, tick)
+        P.RewardPlans(rows, tick, level)
         return {kind = "next", level = level, rows = rows}
     end
     P.BuildZones(tick)
@@ -812,7 +904,7 @@ local function queryJob(current)
         end
         -- A retained zone can still have available starts outside the +/-3
         -- ranking range even after its last level-appropriate quest is done.
-        if #missing > 0 then P.RewardPlans(missing, coroutine.yield) end
+        if #missing > 0 then P.RewardPlans(missing, coroutine.yield, current.level) end
         data.rows = rows
     end
     data.stateRevision = current.stateRevision

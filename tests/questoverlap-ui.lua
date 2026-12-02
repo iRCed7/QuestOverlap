@@ -194,7 +194,7 @@ end
 local visible=rows()
 check(#visible<=10,'recommendation list renders only viewport rows')
 check(visible[1].zone==20001,'first recommendation selectable')
-check(visible[1].text.text:find('Recommended:',1,true),'best recommendation labeled')
+check(visible[1].text.text:find('AvailableQuestIcon',1,true),'best recommendation marked with native icon')
 scroll:SetVerticalScroll(scroll.child.height-scroll.height)
 check(scroll.nativeScrollCalls>0,'native scrollbar synchronization preserved')
 local last=false
@@ -520,24 +520,35 @@ local estimate={kind='next',level=40,rows={{zone=16591,name='Riverglades',total=
 respond(estimate)
 check(rewardStarts==startsBeforeGold,'Best zones does not automatically request gold')
 local estimateText=listed()
-check(estimateText:find('XP at level 40: 5000 (1/2 known; estimate)',1,true),'XP displays current level and partial coverage')
-check(estimateText:find('Net gold: unknown (0/2 known)',1,true),'missing gold is unknown rather than zero')
-check(estimateText:find('up to level 45',1,true) and estimateText:find('2 optional/alternative',1,true),'reward totals explain later level gates and omitted branches')
-check(estimateText:find('After quest XP: ~level 41 (25% toward next)',1,true),'Best zones displays projected level and next-level progress')
+check(estimateText:find('XP_Icon',1,true) and estimateText:find('~5000',1,true),'compact XP icon shows estimated combined total')
+check(estimateText:find('UI-GoldIcon',1,true) and estimateText:find('?',1,true),'missing gold stays visibly unknown beside coin icon')
+check(not estimateText:find('Reward plan',1,true) and not estimateText:find('Net gold',1,true)
+    and not estimateText:find('Potential follow',1,true) and not estimateText:find('up to level',1,true),'verbose plan warnings removed from main rows')
+check(estimateText:find('~Level 41 (25%)',1,true),'compact projected level remains visible')
+check(estimateText:find('Quests: Available:',1,true) and estimateText:find('Total:',1,true)
+    and estimateText:find('In your log:',1,true),'compact row retains only requested quest counts')
+local hoverLines={}
+local oldAddLine=GameTooltip.AddLine
+GameTooltip.AddLine=function(_,text) hoverLines[#hoverLines+1]=text end
+local hoverRequests,hoverStarts=requests,rewardStarts
+rows()[1].scripts.OnEnter(rows()[1])
+check(table.concat(hoverLines,'\n'):find('Quest XP: 5000 (1/2 known)',1,true),'coverage and reward breakdown move to native hover tooltip')
+check(requests==hoverRequests and rewardStarts==hoverStarts,'hover breakdown does no planning or reward loading')
+GameTooltip.AddLine=oldAddLine
 local sortRequests,sortStarts=requests,rewardStarts
-click(control('Sort: XP'))
-check(sortMode=='xp' and not control('Sort: XP').enabled and QuestOverlapCharDB.bestSort=='xp','XP sort selection and preference persist')
-check(listed():find('Most known XP:',1,true),'XP sort labels its leading result accurately')
-click(control('Sort: Gold'))
-check(sortMode=='money' and listed():find('Most known gold:',1,true),'gold sort uses known money totals')
-click(control('Sort: Quests'))
-check(sortMode=='quests' and listed():find('Recommended:',1,true),'quest sort restores ordinary ranking label')
+click(control('XP'))
+check(sortMode=='xp' and not control('XP').enabled and QuestOverlapCharDB.bestSort=='xp','XP sort selection and preference persist')
+check(listed():find('AvailableQuestIcon',1,true),'XP sort marks its leading result without extra text')
+click(control('Gold'))
+check(sortMode=='money' and not control('Gold').enabled,'gold sort uses known money totals')
+click(control('Quests'))
+check(sortMode=='quests' and not control('Quests').enabled,'quest sort restores ordinary ranking')
 check(requests==sortRequests and rewardStarts==sortStarts,'sorting starts no planner queries or reward lookups')
-click(control('Sort: XP'))
-local gold=control('Load gold')
+click(control('XP'))
+local gold=control('Load rewards')
 local goldRequests=requests
 click(gold)
-check(rewardTotalsOnly and #rewardWatch==2 and not gold.enabled,'Load gold starts one explicit totals-only queue')
+check(rewardTotalsOnly and #rewardWatch==2 and not gold.enabled,'Load rewards starts one explicit totals-only queue')
 local goldTimers=#timers
 for i=1,100 do rewardChanged() end
 rewardChanged(true)
@@ -584,7 +595,7 @@ for _,f in ipairs(frames) do
     if f.parent==panel and f.kind=='EditBox' then search=f end
 end
 click(control('Best zones')); respond(estimate)
-check(sortMode=='xp' and not control('Sort: XP').enabled,'fresh login applies saved XP sort to Best zones')
+check(sortMode=='xp' and not control('XP').enabled,'fresh login applies saved XP sort to Best zones')
 click(rows()[1])
 if pending then respond(filtered) end
 click(control('Outside pickups'))

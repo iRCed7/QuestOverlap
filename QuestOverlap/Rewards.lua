@@ -5,6 +5,7 @@ local frame = CreateFrame("Frame")
 local attempted, watched, queue, cursor, changed = {}, {}, {}, 1, nil
 local xpModule
 local moneyOnly
+local mobCache = {}
 
 local function number(value)
     if Q.Public(value) and type(value) == "number" and value == value and math.abs(value) < math.huge then return value end
@@ -26,6 +27,40 @@ local function rewardItem(fn, kind, index, id)
     if not name and itemID then name = "Item " .. itemID end
     if not name then return nil end
     return {name = name, count = count, id = itemID}
+end
+
+function R.CaptureKills(id, readClient)
+    local quest = Q.Call(Q.db.GetQuest, id)
+    if not quest or type(quest.ObjectiveData) ~= "table" then return {}, 1 end
+    local native = readClient and C_QuestLog and Q.Call(C_QuestLog.GetQuestObjectives, id)
+    local kills, unknown = {}, 0
+    for index, objective in ipairs(quest.ObjectiveData) do
+        local kind = objective.Type
+        local kill = (kind == "monster" or kind == "killcredit") and (not objective.Icon or objective.Icon == 1)
+        local drop = kind == "item" and Q.ItemSources and next(Q.ItemSources(objective.Id)) ~= nil
+        if kill or drop then
+            local row = type(native) == "table" and native[index]
+            local count, fulfilled, finished, nativeType
+            if Q.Public(row) and type(row) == "table" then
+                count, fulfilled = number(row.numRequired), number(row.numFulfilled)
+                if Q.Public(row.finished) then finished = row.finished end
+                if Q.Public(row.type) then nativeType = row.type end
+            end
+            if finished == true or (count and count > 0 and fulfilled and fulfilled >= count) then -- Already done.
+            elseif drop then
+                -- Questie has drop sources, but no drop rates or per-drop quantity.
+                -- Do not turn an item count into invented expected kills.
+                unknown = unknown + 1
+            elseif count and count > 0 and count <= 10000 and fulfilled and fulfilled >= 0
+                and (nativeType == "monster" or (kind == "killcredit" and nativeType == "killcredit")) then
+                local remaining = math.max(0, count - fulfilled)
+                if remaining > 0 then
+                    kills[#kills + 1] = {ids = kind == "monster" and {objective.Id} or objective.IdList, count = remaining}
+                end
+            else unknown = unknown + 1 end
+        end
+    end
+    return kills, unknown
 end
 
 function R.Read(id, refresh, totalsOnly)
@@ -71,8 +106,96 @@ function R.Read(id, refresh, totalsOnly)
             end
         end
     end
+    result.kills, result.killUnknown = R.CaptureKills(id, result.cached
+        or (C_QuestLog and Q.Call(C_QuestLog.IsOnQuest, id) == true))
     R.values[id] = result
     return result
+end
+
+-- Solo, unrested normal-mob estimate. Forever observations use the MOB level
+-- in the below-level base: https://peonbot.com/guides/kill-xp-formula/
+-- Higher levels extrapolate that model; above-player mobs use no bonus.
+function R.MobXP(player, mob)
+    if player >= 60 then return 0 end
+    local gray = player <= 5 and 0 or player <= 39 and player - math.floor(player / 10) - 5
+        or player <= 59 and player - math.floor(player / 5) - 1 or player - 9
+    if mob <= gray then return 0 end
+    if mob >= player then return 45 + 5 * player end
+    local zd = player < 8 and 5 or player < 10 and 6 or player < 12 and 7 or player < 16 and 8
+        or player < 20 and 9 or player < 30 and 11 or player < 40 and 12
+        or player < 45 and 13 or player < 50 and 14 or player < 55 and 15 or 16
+    return math.max(0, math.floor((45 + 5 * mob) * (1 - (player - mob) / zd) + 0.5))
+end
+
+local function mobInZone(id, zone, level)
+    if not mobCache[id] then
+        local get = Q.db.QueryNPCSingle
+        mobCache[id] = {low = Q.Call(get, id, "minLevel"), high = Q.Call(get, id, "maxLevel"),
+            rank = Q.Call(get, id, "rank"), spawns = Q.Call(get, id, "spawns") or {}}
+    end
+    local mob = mobCache[id]
+    if not number(mob.low) or not number(mob.high) or mob.low < 1 or mob.high < mob.low or mob.rank ~= 0 then return nil end
+    local localSpawn = false
+    for area in pairs(mob.spawns) do
+        if Q.Planner and Q.Planner.Zone(area) == zone then localSpawn = true; break end
+    end
+    if not localSpawn then return nil end
+    return R.MobXP(level, math.floor((mob.low + mob.high) / 2))
+end
+
+function R.KillTotal(plan, level)
+    local waves, unknown, total, killed = {}, 0, 0, 0
+    if not plan or not level then return 0, 0, 0 end
+    for _, id in ipairs(plan.ids) do
+        local reward = R.values[id]
+        if reward then
+            -- Only accepted quests use a fresh live progress read while rendering.
+            -- Unaccepted counts come from the explicitly requested reward cache.
+            if plan.logged and plan.logged[id] and C_QuestLog and Q.Call(C_QuestLog.IsOnQuest, id) == true then
+                reward.kills, reward.killUnknown = R.CaptureKills(id, true)
+            end
+            unknown = unknown + (reward.killUnknown or 0)
+            local stage = plan.stages and plan.stages[id] or 0
+            waves[stage] = waves[stage] or {}
+            for _, objective in ipairs(reward.kills or {}) do
+                local ids, seen = {}, {}
+                for _, npc in ipairs(objective.ids or {}) do
+                    if not seen[npc] then
+                        seen[npc] = true
+                        local xp = mobInZone(npc, plan.zone, level)
+                        if xp then ids[#ids + 1] = {id = npc, xp = xp} end
+                    end
+                end
+                table.sort(ids, function(a,b) return a.id < b.id end)
+                if #ids > 0 then waves[stage][#waves[stage] + 1] = {ids = ids, count = objective.count}
+                else unknown = unknown + 1 end
+            end
+        else unknown = unknown + 1 end
+    end
+    for _, demands in pairs(waves) do
+        local used, coverage = {}, {}
+        for _, demand in ipairs(demands) do
+            for _, mob in ipairs(demand.ids) do coverage[mob.id] = (coverage[mob.id] or 0) + 1 end
+        end
+        -- Restrictive objectives first; generic kill-credit objectives reuse
+        -- those kills. Each allocation earns XP once, even if many quests credit it.
+        table.sort(demands, function(a,b)
+            if #a.ids ~= #b.ids then return #a.ids < #b.ids end
+            if a.count ~= b.count then return a.count > b.count end
+            return a.ids[1].id < b.ids[1].id
+        end)
+        for _, demand in ipairs(demands) do
+            local credited, best = 0, nil
+            for _, mob in ipairs(demand.ids) do
+                credited = credited + (used[mob.id] or 0)
+                if not best or coverage[mob.id] > coverage[best.id] then best = mob end
+            end
+            local extra = math.max(0, demand.count - credited)
+            used[best.id] = (used[best.id] or 0) + extra
+            total, killed = total + extra * best.xp, killed + extra
+        end
+    end
+    return total, unknown, killed
 end
 
 -- Cached-only aggregation is safe to use while rendering Best zones. Coverage
@@ -121,31 +244,43 @@ end
 function R.Project(total, progress)
     if not progress then return nil end
     if progress.level == progress.cap then return {level = progress.cap, capped = true} end
-    if total.count > 0 and total.xpKnown == 0 then return nil end
+    if total.count > 0 and total.xpKnown == 0 and total.xp == 0 then return nil end
     local level, xp, maximum = progress.level, progress.xp + total.xp, progress.xpMax
     local matchesCurve = maximum == levelXP[level]
     while xp >= maximum do
         xp, level = xp - maximum, level + 1
-        if level == progress.cap then return {level = level, capped = true, partial = total.xpKnown < total.count} end
+        if level == progress.cap then return {level = level, capped = true, partial = total.partial or total.xpKnown < total.count} end
         if not matchesCurve then return nil end
         maximum = levelXP[level]
         if not maximum then return nil end
     end
-    return {level = level, percent = math.floor(100 * xp / maximum), partial = total.xpKnown < total.count}
+    return {level = level, percent = math.floor(100 * xp / maximum), partial = total.partial or total.xpKnown < total.count}
 end
 
 -- Sort a separate display view; never mutate the cached session ranking.
-function R.Rank(rows, mode)
+function R.Rank(rows, mode, level)
     local ranked = {}
     for index, row in ipairs(rows) do
-        ranked[#ranked + 1] = {row = row, index = index, total = R.Total(row.rewardPlan and row.rewardPlan.ids)}
+        local total = R.Total(row.rewardPlan and row.rewardPlan.ids)
+        total.questXP = total.xp
+        total.killXP, total.killUnknown, total.kills = R.KillTotal(row.rewardPlan, level)
+        total.xp = total.xp + total.killXP
+        total.partial = total.xpKnown < total.count or total.killUnknown > 0
+        ranked[#ranked + 1] = {row = row, index = index, total = total}
     end
     if mode == "xp" or mode == "money" then
         table.sort(ranked, function(a, b)
-            local ak = a.total[mode .. "Known"] > 0 or a.total.count == 0
-            local bk = b.total[mode .. "Known"] > 0 or b.total.count == 0
+            local ak = a.total[mode .. "Known"] > 0 or a.total.count == 0 or (mode == "xp" and a.total.killXP > 0)
+            local bk = b.total[mode .. "Known"] > 0 or b.total.count == 0 or (mode == "xp" and b.total.killXP > 0)
             if ak ~= bk then return ak end -- Unknown is not zero, including for net losses.
             if ak and a.total[mode] ~= b.total[mode] then return a.total[mode] > b.total[mode] end
+            return a.index < b.index
+        end)
+    elseif mode == "quests" then
+        table.sort(ranked, function(a, b)
+            local ac = a.row.rewardPlan and #a.row.rewardPlan.ids or a.row.total or 0
+            local bc = b.row.rewardPlan and #b.row.rewardPlan.ids or b.row.total or 0
+            if ac ~= bc then return ac > bc end
             return a.index < b.index
         end)
     end

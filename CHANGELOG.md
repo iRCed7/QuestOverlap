@@ -2,6 +2,15 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.12.0 — Compact zone summaries and overlapping kill XP
+
+- Replace verbose Best zones rows with colored Available / Total / In your log counts, native XP/gold icons and amounts, and projected level. Move coverage and assumptions to the existing native hover tooltip. Shorten sort buttons to Quests, XP and Gold; rename Load gold to Load rewards.
+- Limit reward plans to quests attainable at the current level, including outstanding active/ready quests and reachable follow-ups. Require all grouped prerequisites or an eligible single prerequisite within the plan/completion history. Higher-level intermediates and non-quest locks block later rewards. Completed and ambiguous optional/exclusive paths remain excluded.
+- Include estimated normal-mob objective XP in both XP sorting and level projection. Use native remaining quantities with Questie's corrected objective IDs. Concurrent same-mob objectives share kills, generic kill credit reuses specific kills, and sequential chain stages require fresh kills. Never treat Questie's icon field as a required count.
+- Use local spawn data and a solo, unrested normal-mob model based on Forever's observed below-level formula. Unknown quantities, elite/out-of-zone targets and item drops without rates contribute no invented kill XP; hover coverage marks omissions. No speculative higher-level kill bonus, group/rested/buff or exploration XP is added.
+- Read active progress only when rendering; unaccepted objective requests stay in the explicit finite Load rewards queue. No polling, automatic bulk requests or replanning on sort/hover/reward arrival. Quests sort uses the displayed total including reachable follow-ups; other sorts use cached reward amounts.
+- Validation: 553 automated checks against the installed 6,087-quest Forever database and simulated client state, plus five Lua 5.1 syntax checks. Includes kill overlap, generic credits, sequential/active-parent stages, current-level/prerequisite gates, native progress/secret counts, partial data and compact hover UI. Live-game rendering and full-level kill rates remain unverified.
+
 ## 1.11.0 — Reward sorting and projected levels
 
 - Add Sort: Quests, Sort: XP and Sort: Gold to Best zones. XP/gold sort descending by known subtotal with unknown rewards last and stable ties. Preserve the original session ranking and remember the selected display sort per character.

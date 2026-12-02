@@ -9,7 +9,7 @@ local rewardUpdateTimer
 local function stopRewards()
     if rewardUpdateTimer then rewardUpdateTimer:Cancel(); rewardUpdateTimer = nil end
     R.Stop()
-    if U and U.loadGold then U.loadGold:SetEnabled(true); U.loadGold:SetText("Load gold") end
+    if U and U.loadGold then U.loadGold:SetEnabled(true); U.loadGold:SetText("Load rewards") end
 end
 local function plain(value) return tostring(value or ""):gsub("|", "||") end
 local statusColors = {active = "ff33ff33", ready = "ff33ff33", available = "ffffff00", future = "ffaaaaaa", completed = "ff888888"}
@@ -114,11 +114,20 @@ local function renderVisible()
                     elseif self.zone then chooseZone(self.zone)
                     elseif self.pickup then showPickup(self.pickup) end
                 end)
+                row:SetScript("OnEnter", function(self)
+                    if self.tip then
+                        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                        for _, line in ipairs(self.tip) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+                        GameTooltip:Show()
+                    end
+                end)
+                row:SetScript("OnLeave", function() GameTooltip:Hide() end)
                 U.rows[used] = row
             end
             row.zone = item.zone
             row.pickup = item.pickup
             row.chain, row.rewardID = item.chain, item.rewardID
+            row.tip = item.tip
             row:EnableMouse(item.zone ~= nil or item.pickup ~= nil or item.chain ~= nil or item.rewardID ~= nil)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", U.content, "TOPLEFT", 0, -item.offset)
@@ -175,35 +184,34 @@ local function showResult(data)
     if data.kind == "zones" then showChoices(); return end
     if data.kind == "next" then
         U.heading:SetText("Best zones for level " .. data.level)
-        U.description:SetText("Counts: levels " .. math.max(1, data.level - 3) .. "-" .. (data.level + 3) .. ". Rewards: all available starts + future quests in this zone.")
+        U.description:SetText("Quests reachable at your level. XP includes estimated objective kills.")
         local progress = R.PlayerProgress()
         if progress and progress.level ~= data.level then progress = nil end
-        for i, entry in ipairs(R.Rank(data.rows, U.bestSort)) do
+        for i, entry in ipairs(R.Rank(data.rows, U.bestSort, data.level)) do
             local row = entry.row
-            local details = ""
-            if row.rewardPlan then
-                local plan = row.rewardPlan
-                local total = entry.total
-                local money = math.floor(math.abs(total.money))
-                local gold = (total.money < 0 and "-" or "") .. math.floor(money / 10000) .. "g " .. math.floor(money / 100) % 100 .. "s " .. money % 100 .. "c"
-                details = "\nReward plan: " .. plan.starts .. " available + " .. plan.future .. " future quests"
-                    .. "\nXP at level " .. data.level .. ": " .. (total.xpKnown > 0 and total.xp or total.count == 0 and "0" or "unknown")
-                    .. " (" .. total.xpKnown .. "/" .. total.count .. " known; estimate)"
-                    .. "\nNet gold: " .. (total.moneyKnown > 0 and gold or total.count == 0 and "0g" or "unknown")
-                    .. " (" .. total.moneyKnown .. "/" .. total.count .. " known)"
-                local projection = R.Project(total, progress)
-                details = details .. "\nAfter quest XP: " .. (projection and ("~level " .. projection.level
-                    .. (projection.capped and " (cap)" or " (" .. projection.percent .. "% toward next)")
-                    .. (projection.partial and " [known XP only]" or "")) or "unknown")
-                if plan.minimum > data.level then details = details .. "\nLater chain steps require up to level " .. plan.minimum .. "." end
-                if plan.future > 0 then details = details .. "\nPotential follow-ups; extra prerequisites may apply." end
-                if plan.omitted > 0 then details = details .. "\n" .. plan.omitted .. " optional/alternative steps excluded from totals." end
-            end
-            items[#items + 1] = {key = "zone:" .. row.zone, zone = row.zone, text = "|cffffcc00"
-                .. (i == 1 and (U.bestSort == "quests" and "Recommended: " or U.bestSort == "xp" and "Most known XP: " or "Most known gold: ") or "") .. plain(row.name)
-                .. "|r\n" .. row.total .. " quests  -  " .. row.available .. " available, " .. row.active .. " in your log" .. details}
+            local plan, total = row.rewardPlan, entry.total
+            local available, active, count = plan and plan.starts or row.available, plan and plan.active or row.active, plan and #plan.ids or row.total
+            local xp = (total.xpKnown > 0 or total.count == 0 or (total.killXP or 0) > 0) and ("~" .. total.xp) or "?"
+            local gold = (total.moneyKnown > 0 or total.count == 0) and
+                ((total.moneyKnown < total.count and "~" or "") .. string.format("%.2f", total.money / 10000)) or "?"
+            local projection = R.Project(total, progress)
+            local after = projection and ("~Level " .. projection.level .. (projection.capped and " (cap)" or " (" .. projection.percent .. "%)")) or "Level ?"
+            items[#items + 1] = {key = "zone:" .. row.zone, zone = row.zone,
+                text = "|cffffcc00" .. (i == 1 and "|TInterface\\GossipFrame\\AvailableQuestIcon:14|t " or "") .. plain(row.name)
+                    .. "|r\nQuests: Available: |cff33ff33" .. available .. "|r  Total: |cffffcc00" .. count
+                    .. "|r  In your log: |cff66bbff" .. active .. "|r"
+                    .. "\n|TInterface\\Icons\\XP_Icon:16|t |cffbb88ff" .. xp
+                    .. "|r    |TInterface\\MoneyFrame\\UI-GoldIcon:16|t |cffffcc00" .. gold
+                    .. "|r    |cff66bbff" .. after .. "|r",
+                tip = {plain(row.name), "Quest XP: " .. (total.questXP or total.xp) .. " (" .. total.xpKnown .. "/" .. total.count .. " known)",
+                    "Estimated kills: " .. (total.kills or 0) .. " / XP: " .. (total.killXP or 0),
+                    "Gold: " .. total.money .. " copper (" .. total.moneyKnown .. "/" .. total.count .. " known)",
+                    "~ = estimate or partial data. ? = unavailable. Load rewards checks missing client data.",
+                    "Same-stage objectives share kills; later chain stages need fresh kills. Solo, unrested normal mobs; no kill bonuses.",
+                    (total.killUnknown or 0) .. " objectives lack usable counts, mob data or drop rates and add no kill XP.",
+                    "Current-level quests and reachable follow-ups only, including your log. Rewards and kill rates stay at your current level."}}
         end
-        U.status:SetText("Estimates use your current XP bar and today's quest XP rates. Partial totals use known rewards only; no kill/exploration XP.")
+        U.status:SetText("Hover a zone for the breakdown. Click to see its quests.")
         if #items == 0 then items[1] = {text = "No eligible zone quests within three levels of your character."} end
     elseif data.kind == "chain" then
         U.heading:SetText("Chain & rewards: " .. questName(data.id))
@@ -320,7 +328,7 @@ end
 
 local function loadGold()
     if not U.data or U.data.kind ~= "next" then return end
-    if Q.Call(InCombatLockdown) then U.status:SetText("Load gold after combat."); return end
+    if Q.Call(InCombatLockdown) then U.status:SetText("Load rewards after combat."); return end
     stopRewards()
     local data, serial, rows, seen = U.data, U.serial, {}, {}
     for _, zone in ipairs(data.rows) do
@@ -329,7 +337,7 @@ local function loadGold()
         end
     end
     if #rows == 0 then return end
-    U.loadGold:SetEnabled(false); U.loadGold:SetText("Checking gold...")
+    U.loadGold:SetEnabled(false); U.loadGold:SetText("Loading...")
     local sent = false
     R.Watch(rows, function(done)
         if not U.frame:IsShown() or U.serial ~= serial or U.data ~= data then return end
@@ -339,8 +347,8 @@ local function loadGold()
             rewardUpdateTimer = nil
             if not U.frame:IsShown() or U.serial ~= serial or U.data ~= data then return end
             updateResult(data)
-            if sent then U.loadGold:SetEnabled(true); U.loadGold:SetText("Load gold") end
-            U.status:SetText("Known gold only; unavailable rewards stay unknown. Client responses do not recalculate quest lists.")
+            if sent then U.loadGold:SetEnabled(true); U.loadGold:SetText("Load rewards") end
+            U.status:SetText("Hover a zone for the breakdown. ~ estimated/partial; ? unavailable.")
         end)
     end, true)
 end
@@ -481,9 +489,9 @@ local function createPanel()
         U.zoneMode = "pickups"
         request("zone", tostring(U.returnZone))
     end)
-    U.loadGold = button(frame, "Load gold", 16, -70, 145, loadGold)
+    U.loadGold = button(frame, "Load rewards", 16, -70, 120, loadGold)
     U.loadGold:Hide()
-    for _, option in ipairs({{"quests", "Sort: Quests", 169, 125}, {"xp", "Sort: XP", 302, 100}, {"money", "Sort: Gold", 410, 144}}) do
+    for _, option in ipairs({{"quests", "Quests", 149, 75}, {"xp", "XP", 230, 55}, {"money", "Gold", 291, 60}}) do
         local mode = option[1]
         U.sortButtons[mode] = button(frame, option[2], option[3], -70, option[4], function()
             U.bestSort = mode
@@ -540,6 +548,7 @@ local function createPanel()
     U.status:SetHeight(26)
     U.status:SetJustifyV("TOP")
     frame:SetScript("OnHide", function()
+        GameTooltip:Hide()
         if statusTimer then statusTimer:Cancel(); statusTimer = nil end
         U.serial = U.serial + 1
         P.Cancel(U)
@@ -638,7 +647,7 @@ launcherEvents:SetScript("OnEvent", function(self, event, addon)
         end
         return
     elseif event == "PLAYER_REGEN_ENABLED" then
-        if U and U.loadGold and U.loadGold:IsShown() then U.loadGold:SetEnabled(true); U.loadGold:SetText("Load gold") end
+        if U and U.loadGold and U.loadGold:IsShown() then U.loadGold:SetEnabled(true); U.loadGold:SetText("Load rewards") end
         if U and U.levelRefreshPending then
             U.levelRefreshPending = nil
             if U.frame:IsShown() then request(U.command, U.argument) end

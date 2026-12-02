@@ -147,7 +147,7 @@ check(rewardIDs[1100000] and rewardIDs[1100010],'reward plan includes currently 
 check(not rewardIDs[1100001] and not rewardIDs[1100002],'reward plan excludes rewards in other zones')
 local highIDs={}; for _,id in ipairs(rewardZones[2].rewardPlan.ids) do highIDs[id]=true end
 check(highIDs[1100004] and highIDs[1100005],'reward starts include all available levels, not just recommendation range')
-check(not highIDs[1100006] and not highIDs[1100007] and not highIDs[1100008],'active completed and incompatible quests excluded from reward totals')
+check(highIDs[1100006] and not highIDs[1100007] and not highIDs[1100008],'active rewards included while completed and incompatible quests excluded')
 check(not highIDs[1100020] and not highIDs[1100021],'repeatable and dungeon rewards excluded')
 check(not rewardIDs[1100012] and not rewardIDs[1100014],'optional breadcrumb and exclusive reward omitted')
 same(found[1100000].detour.count,1,'detour counts destination descendants only')
@@ -499,7 +499,10 @@ do
     P.byZone={[10]={1,2,4,5,6,7,8,9,10,11,12},[30]={13}}
     P.previous={}
     P.following={[1]={3,5,7,9,11},[2]={3},[3]={4},[4]={1},[5]={6},[6]={10},[7]={8},[11]={12}}
-    Q.PlannerStatus=function(id) return statuses[id] end
+    for parent,children in pairs(P.following) do
+        for _,child in ipairs(children) do P.previous[child]=P.previous[child] or {}; table.insert(P.previous[child],parent) end
+    end
+    Q.PlannerStatus=function(id) return statuses[id], 'prerequisite' end
     Q.db={QueryQuestSingle=function(id,field) if id==7 and field=='exclusiveTo' then return {99} end
         if id==9 and field=='breadcrumbForQuestId' then return 4 end end,
         IsRepeatable=function(id) return id==11 end}
@@ -507,15 +510,40 @@ do
     local reads,ticks={},0
     Q.Rewards={Read=function(id) reads[#reads+1]=id end}
     local rewardRows={{zone=10},{zone=30}}
-    P.RewardPlans(rewardRows,function() ticks=ticks+1; assert(ticks<100,'reward traversal must terminate') end)
+    P.RewardPlans(rewardRows,function() ticks=ticks+1; assert(ticks<200,'reward traversal must terminate') end,45)
     local plan=rewardRows[1].rewardPlan
-    same(table.concat(plan.ids,','),'1,2,4,10','local totals deduplicate shared chains and traverse outside/completed steps')
+    same(table.concat(plan.ids,','),'1,2,4,5,10','local totals deduplicate chains and include remaining active rewards')
     same(plan.starts,2,'both available starters count once')
     same(plan.future,2,'only local unaccepted descendants add future rewards')
     same(plan.minimum,45,'outside intermediate level gate is visible')
     same(plan.omitted,3,'optional and mutually exclusive branch descendants are omitted')
-    same(#reads,4,'static reward reads only touch included unique local quests')
-    same(#rewardRows[2].rewardPlan.ids,0,'an active-only zone has no available-start reward estimate')
+    same(#reads,6,'static reward reads only touch included unique local quests')
+    same(#rewardRows[2].rewardPlan.ids,1,'active-only zone includes its outstanding reward')
+    same(plan.stages[4],2,'later sequential quest is placed after its outside prerequisite')
+    same(plan.active,1,'in-log total is part of currently obtainable plan')
+    P.RewardPlans(rewardRows,nil,40)
+    local low={}; for _,id in ipairs(rewardRows[1].rewardPlan.ids) do low[id]=true end
+    check(not low[4] and low[1] and low[5],'high-level intermediate blocks all descendant rewards at current level')
+    local originalGet=Q.db.QueryQuestSingle
+    statuses[14],statuses[15],statuses[16],statuses[17]='future','future','future','future'
+    for _,id in ipairs({14,15,16,17}) do P.records[id]={zone=10,minimum=10}; P.previous[id]={1}; table.insert(P.following[1],id) end
+    Q.db.QueryQuestSingle=function(id,field)
+        if id==14 and field=='preQuestGroup' then return {1,999} end
+        if id==15 and field=='preQuestGroup' then return {1,2} end
+        if id==16 and field=='parentQuest' then return 5 end
+        if id==17 and field=='parentQuest' then return 6 end
+        return originalGet(id,field)
+    end
+    P.RewardPlans(rewardRows,nil,45)
+    local grouped={}; for _,id in ipairs(rewardRows[1].rewardPlan.ids) do grouped[id]=true end
+    check(not grouped[14] and grouped[15],'all grouped prerequisites must be completed or attainable in this plan')
+    same(rewardRows[1].rewardPlan.stages[15],1,'grouped follow-up waits for its prerequisites to finish')
+    check(grouped[16] and not grouped[17],'active-parent child allowed but already completed parent cannot unlock child')
+    same(rewardRows[1].rewardPlan.stages[16],0,'child requiring active parent can share concurrent kills')
+    Q.PlannerStatus=function(id) return statuses[id], id==15 and 'reputation' or 'prerequisite' end
+    P.RewardPlans(rewardRows,nil,45)
+    local gated={}; for _,id in ipairs(rewardRows[1].rewardPlan.ids) do gated[id]=true end
+    check(not gated[15],'non-quest requirement locks excluded rather than shown as future rewards')
     P.records,P.byZone,P.previous,P.following=saved.records,saved.byZone,saved.previous,saved.following
     Q.PlannerStatus,Q.db,Q.zoneDB,Q.Rewards=saved.status,saved.db,saved.zones,saved.rewards
 end

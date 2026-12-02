@@ -159,4 +159,67 @@ ranked=R.Rank(ranking,'quests')
 check(ranked[2].row.zone==2,'quest sort restores session recommendation order')
 R.values[704]={money=20}
 check(R.Rank(ranking,'money')[1].row.zone==4,'newly loaded gold participates in sorting')
+-- Native objective quantities, not the Questie raw tuple's icon field.
+local objectives={
+    [801]={{Type='monster',Id=9001}}, [802]={{Type='monster',Id=9001}},
+    [803]={{Type='killcredit',IdList={9001,9002}}}, [804]={{Type='item',Id=123}},
+    [805]={{Type='monster',Id=9001,Icon=5}}, [806]={{Type='monster',Id=9003}},
+    [807]={{Type='monster',Id=9004}},
+}
+local nativeObjectives={
+    [801]={{type='monster',numRequired=12,numFulfilled=4,finished=false}},
+    [802]={{type='monster',numRequired=10,numFulfilled=0,finished=false}},
+    [803]={{type='monster',numRequired=15,numFulfilled=0,finished=false}},
+    [804]={{type='item',numRequired=10,numFulfilled=0,finished=false}},
+    [806]={{type='monster',numRequired=10,numFulfilled=0,finished=false}},
+    [807]={{type='monster',numRequired=10,numFulfilled=0,finished=false}},
+}
+local objectiveReads=0
+Q.db.GetQuest=function(id) return objectives[id] and {ObjectiveData=objectives[id]} end
+Q.db.QueryNPCSingle=function(id,field)
+    return ({minLevel=40,maxLevel=40,rank=id==9004 and 1 or 0,spawns={[id==9003 and 20 or 10]={{50,50}}}})[field]
+end
+Q.Planner={Zone=function(area) return area end}
+Q.ItemSources=function() return {[9001]=true} end
+C_QuestLog.GetQuestObjectives=function(id) objectiveReads=objectiveReads+1; return nativeObjectives[id] end
+C_QuestLog.IsOnQuest=function() return false end
+local killRows,missing=R.CaptureKills(801,false)
+check(#killRows==0 and missing==1 and objectiveReads==0,'unaccepted static preview never requests native objective data or guesses quantity')
+killRows,missing=R.CaptureKills(801,true)
+check(killRows[1].count==8 and missing==0,'live objective progress subtracts already credited kills')
+for id in pairs(objectives) do
+    local kills,unknownKills=R.CaptureKills(id,true)
+    R.values[id]={xp=100,kills=kills,killUnknown=unknownKills}
+end
+local killPlan={ids={801,802},zone=10,stages={[801]=0,[802]=0}}
+local killXP,unknownKills,kills=R.KillTotal(killPlan,40)
+check(kills==10 and killXP==2450 and unknownKills==0,'overlapping same-stage quests use maximum required kills, not their sum')
+killPlan.ids[3]=803
+killXP,unknownKills,kills=R.KillTotal(killPlan,40)
+check(kills==15 and killXP==3675,'generic kill-credit objectives reuse specific mob kills')
+killPlan.ids={801,802}; killPlan.stages[802]=1
+killXP,unknownKills,kills=R.KillTotal(killPlan,40)
+check(kills==18 and killXP==4410,'sequential chain quests cannot reuse kills completed before acceptance')
+killPlan.ids={804,805,806,807}
+killXP,unknownKills,kills=R.KillTotal(killPlan,40)
+check(kills==0 and unknownKills==3,'unknown drops, out-of-zone mobs and elite XP excluded; non-kill interaction ignored')
+nativeObjectives[804][1].numFulfilled=10
+killRows,missing=R.CaptureKills(804,true)
+check(#killRows==0 and missing==0,'completed drop objective needs no remaining grinding estimate')
+nativeObjectives[801][1].numRequired=secret
+killRows,missing=R.CaptureKills(801,true)
+check(#killRows==0 and missing==1,'restricted native counts never enter arithmetic')
+nativeObjectives[801][1].numRequired=12; nativeObjectives[801][1].numFulfilled=10
+C_QuestLog.IsOnQuest=function(id) return id==801 end
+killXP,unknownKills,kills=R.KillTotal({ids={801},zone=10,logged={[801]=true}},40)
+check(kills==2 and killXP==490,'accepted quest progress is sampled when rendering without invalidating lists')
+check(R.MobXP(10,8)==61 and R.MobXP(10,5)==20,'Forever below-level formula matches recorded native kill samples')
+check(R.MobXP(46,36)==0 and R.MobXP(60,60)==0,'gray mobs and level cap grant no projected kill XP')
+check(R.MobXP(40,45)==245,'higher-level mobs receive conservative base XP without speculative bonus')
+ranked=R.Rank({{zone=10,rewardPlan={ids={801},zone=10,logged={[801]=true}}},{zone=20,rewardPlan={ids={702},zone=20}}},'xp',40)
+check(ranked[1].total.xp==590 and ranked[1].total.questXP==100 and ranked[1].total.killXP==490,'XP sorting and projection use combined quest plus deduplicated kill XP')
+projected=R.Project(ranked[1].total,{level=40,cap=60,xp=90500,xpMax=90700})
+check(projected.level==41,'objective kills contribute to projected level')
+ranked=R.Rank({{zone=1,rewardPlan={ids={701}}},{zone=2,rewardPlan={ids={701,702}}}},'quests')
+check(ranked[1].row.zone==2,'quest sort uses the compact row total including reachable follow-ups')
 print('QuestOverlap rewards: '..checks..' checks passed')

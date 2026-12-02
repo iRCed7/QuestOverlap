@@ -4,16 +4,16 @@ A lightweight quest-planning addon powered by the **Forever builds of Questie an
 
 - Mob tooltips show a compact count of unaccepted quests you can accept now, including quest-item drops. Hold Shift for names, levels and pickup details.
 - Find zones with quests around your level; filter a zone's quests by status.
-- Compare estimated XP and known net gold from currently available quests and potential follow-ups **in each listed zone**. Shared quests count once; partial data coverage and higher level gates stay visible. Press **Load gold** for an explicit client lookup; browsing never starts bulk reward requests.
-- Sort Best zones by **Quests**, **XP** or **Gold**, with the selection saved per character. See your projected level and XP-bar percentage after the plan's quest XP, including current bar progress and excluding kills/exploration. Projections use current reward rates; unknown data stays explicit.
+- Compact Best zones rows show colored **Available / Total / In your log** counts, XP and gold icons with amounts, and projected level. Hover for the breakdown; press **Load rewards** to check missing client data.
+- Sort by **Quests**, **XP** or **Gold**. Estimates include current-level attainable follow-ups and outstanding quests in your log. Known objective kills contribute XP: concurrent objectives share kills, while sequential chain stages need fresh kills. Unknown quantities/drop rates are not guessed. Current reward rates and solo, unrested normal-mob estimates apply; no exploration/group/bonus XP.
 - Find outside pickups grouped by zone and giver, with clickable pickup map pins and summaries of potential destination quests, path level requirements and known reward examples.
 - Preview known follow-ups, prerequisites, XP, reputation, money and item rewards.
-- Open the native panel from a draggable minimap book icon. Confirmed quest-status changes update counts using cached indexes; unchanged notifications cause no list reload or redraw; best-zone ordering stays fixed until level-up or manual Refresh.
+- Open the native panel from a draggable minimap book icon. Confirmed quest-status changes update counts using cached indexes; unchanged notifications cause no list reload or redraw; the recommended zone set stays fixed until level-up or manual Refresh while your chosen display sort follows the totals.
 - Remember the selected zone/view, tab, filter, search and panel position per character across logins. Quest results are read fresh each login.
 
 ## Download and install
 
-Download **QuestOverlap-1.11.0.zip** from the [latest release](https://github.com/iRCed7/QuestOverlap/releases/latest), then extract the `QuestOverlap` folder into your Forever client's `Interface/AddOns` directory. Enable **QuestOverlap**, **Questie**, and **QuestieDB**, then restart the game or `/reload` after updating.
+Download **QuestOverlap-1.12.0.zip** from the [latest release](https://github.com/iRCed7/QuestOverlap/releases/latest), then extract the `QuestOverlap` folder into your Forever client's `Interface/AddOns` directory. Enable **QuestOverlap**, **Questie**, and **QuestieDB**, then restart the game or `/reload` after updating.
 
 Use the installable release ZIP, rather than GitHub's automatically generated source-code archive.
 
@@ -25,7 +25,7 @@ Click the minimap book icon. Choose a zone, then **Outside pickups**. Left-click
 
 Targets **WoW Forever Interface 16001**, developed against Questie **12.16.0** and QuestieDB **1.1.7**. Quest databases and libraries are supplied by those dependencies and are not bundled here. This is not a generic Classic addon.
 
-The current version passed **527 local automated checks** using the installed Forever database and simulated client state, plus Lua 5.1 syntax validation. Live-client rendering and server reward availability have not been verified by those tests. Missing database/client reward information is displayed explicitly.
+The current version passed **553 local automated checks** using the installed Forever database and simulated client state, plus Lua 5.1 syntax validation. Live-client rendering and server reward availability have not been verified by those tests. Missing database/client reward information is displayed explicitly.
 
 ## Development
 
