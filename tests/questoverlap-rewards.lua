@@ -220,6 +220,11 @@ ranked=R.Rank({{zone=10,rewardPlan={ids={801},zone=10,logged={[801]=true}}},{zon
 check(ranked[1].total.xp==590 and ranked[1].total.questXP==100 and ranked[1].total.killXP==490,'XP sorting and projection use combined quest plus deduplicated kill XP')
 projected=R.Project(ranked[1].total,{level=40,cap=60,xp=90500,xpMax=90700})
 check(projected.level==41,'objective kills contribute to projected level')
+local readsBeforeAbandon=objectiveReads
+C_QuestLog.IsOnQuest=function() return false end
+killXP,unknownKills,kills=R.KillTotal({ids={801},zone=10},40)
+check(kills==0 and unknownKills==1,'abandoned quest never reuses its old partially completed kill count')
+check(objectiveReads==readsBeforeAbandon,'abandonment invalidation makes no unaccepted objective request')
 ranked=R.Rank({{zone=1,rewardPlan={ids={701}}},{zone=2,rewardPlan={ids={701,702}}}},'quests')
 check(ranked[1].row.zone==2,'quest sort uses the compact row total including reachable follow-ups')
 print('QuestOverlap rewards: '..checks..' checks passed')

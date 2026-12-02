@@ -2,6 +2,12 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.12.1 — Clear abandoned-quest kill progress
+
+- When a quest leaves the log, discard its cached partial/finished kill counts before estimating it as an available quest again. Mark unavailable objective quantities as unknown until Load rewards obtains current data; never trigger an automatic unaccepted-objective request.
+- Retain the compact colored zone summaries, current-level reward plans and overlapping kill XP introduced in 1.12.0.
+- Validation: 555 automated checks against the installed 6,087-quest Forever database, including abandonment and no-request regressions, plus all five Lua 5.1 syntax checks. Live-game rendering and full-level kill XP remain estimates/unverified.
+
 ## 1.12.0 — Compact zone summaries and overlapping kill XP
 
 - Replace verbose Best zones rows with colored Available / Total / In your log counts, native XP/gold icons and amounts, and projected level. Move coverage and assumptions to the existing native hover tooltip. Shorten sort buttons to Quests, XP and Gold; rename Load gold to Load rewards.

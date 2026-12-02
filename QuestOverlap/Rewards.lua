@@ -106,8 +106,8 @@ function R.Read(id, refresh, totalsOnly)
             end
         end
     end
-    result.kills, result.killUnknown = R.CaptureKills(id, result.cached
-        or (C_QuestLog and Q.Call(C_QuestLog.IsOnQuest, id) == true))
+    result.killWasLogged = C_QuestLog and Q.Call(C_QuestLog.IsOnQuest, id) == true or false
+    result.kills, result.killUnknown = R.CaptureKills(id, result.cached or result.killWasLogged)
     R.values[id] = result
     return result
 end
@@ -153,6 +153,12 @@ function R.KillTotal(plan, level)
             -- Unaccepted counts come from the explicitly requested reward cache.
             if plan.logged and plan.logged[id] and C_QuestLog and Q.Call(C_QuestLog.IsOnQuest, id) == true then
                 reward.kills, reward.killUnknown = R.CaptureKills(id, true)
+                reward.killWasLogged = true
+            elseif reward.killWasLogged then
+                -- Abandonment resets server objectives. Do not reuse the old
+                -- partial/finished counts or trigger an unaccepted data request.
+                reward.kills, reward.killUnknown = R.CaptureKills(id, false)
+                reward.killWasLogged = false
             end
             unknown = unknown + (reward.killUnknown or 0)
             local stage = plan.stages and plan.stages[id] or 0
