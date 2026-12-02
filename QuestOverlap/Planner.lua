@@ -62,7 +62,7 @@ function P.Build(tick)
     if P.records then return end
     tick = tick or noop
     P.BuildZones(tick)
-    local records, byLevel = {}, {}
+    local records, byLevel, byZone = {}, {}, {}
     local ids = sortedKeys(Q.db.QuestPointers)
     local get = Q.db.QueryQuestSingle
     for _, id in ipairs(ids) do
@@ -70,6 +70,7 @@ function P.Build(tick)
         if zone == nil then zone = P.Zone(get(id, "zoneOrSort")) end
         local level = get(id, "questLevel")
         records[id] = {name = get(id, "name") or ("Quest " .. id), level = level, minimum = get(id, "requiredLevel"), zone = zone or nil}
+        if zone then byZone[zone] = byZone[zone] or {}; byZone[zone][#byZone[zone] + 1] = id end
         if type(level) == "number" then
             byLevel[level] = byLevel[level] or {}
             byLevel[level][#byLevel[level] + 1] = id
@@ -77,12 +78,12 @@ function P.Build(tick)
         tick()
     end
     -- Publish only a finished build, so cancellation cannot expose half an index.
-    P.records, P.ids, P.byLevel = records, ids, byLevel
+    P.records, P.ids, P.byLevel, P.byZone = records, ids, byLevel, byZone
     P.locations, P.destinations = {}, {}
     P.previous, P.following, P.byDestination = nil, nil, nil
 end
 
--- Recommendations and the zone picker never need chain edges.
+-- Chain edges are built only for chain-related queries, including reward plans.
 function P.BuildChains(tick)
     if P.previous then return end
     tick = tick or noop
@@ -325,6 +326,68 @@ function P.Recommend(level, tick)
         return a.zone < b.zone
     end)
     return rows
+end
+
+-- Totals are for one zone only. Traverse outside steps, but never charge their
+-- rewards to this zone. An ambiguous branch and its descendants are omitted
+-- conservatively, even if another root can also reach them.
+function P.RewardPlans(rows, tick)
+    tick = tick or noop
+    P.BuildChains(tick)
+    local states, allowed, ambiguous, optional = {}, {}, {}, {}
+    local function inspect(id)
+        if allowed[id] ~= nil then return allowed[id] end
+        local state = Q.PlannerStatus(id)
+        states[id] = state
+        local record = P.records[id]
+        allowed[id] = record ~= nil and state ~= nil
+            and not (Q.db.IsRepeatable and Q.db.IsRepeatable(id))
+            and not (Q.db.IsDungeonQuest and Q.db.IsDungeonQuest(id))
+            and not (Q.db.IsRaidQuest and Q.db.IsRaidQuest(id))
+            and not (record.zone and Q.zoneDB.IsDungeonZone(record.zone))
+        ambiguous[id] = next(Q.db.QueryQuestSingle(id, "exclusiveTo") or {}) ~= nil
+        optional[id] = (Q.db.QueryQuestSingle(id, "breadcrumbForQuestId") or 0) > 0
+        return allowed[id]
+    end
+    for _, row in ipairs(rows) do
+        local queue, seen, excluded, roots = {}, {}, {}, {}
+        for _, id in ipairs(P.byZone[row.zone] or {}) do
+            if inspect(id) and states[id] == "available" then queue[#queue + 1] = {id = id}; roots[id] = true end
+            tick()
+        end
+        local plan = {ids = {}, starts = 0, future = 0, omitted = 0, minimum = 0}
+        local cursor = 1
+        while cursor <= #queue do
+            local node = queue[cursor]; cursor = cursor + 1
+            local id = node.id
+            if inspect(id) then
+                local blocked = node.blocked or ambiguous[id]
+                if (blocked and not excluded[id]) or (not blocked and not seen[id]) then
+                    if blocked then excluded[id] = true else seen[id] = true end
+                    if not blocked then plan.minimum = math.max(plan.minimum, P.records[id].minimum or 0) end
+                    for _, child in ipairs(P.following[id] or {}) do
+                        queue[#queue + 1] = {id = child, blocked = blocked}
+                    end
+                end
+            end
+            tick()
+        end
+        for id in pairs(excluded) do
+            if P.records[id].zone == row.zone and states[id] ~= "completed" then plan.omitted = plan.omitted + 1 end
+        end
+        for _, id in ipairs(sortedKeys(seen)) do
+            if not excluded[id] and not optional[id] and P.records[id].zone == row.zone
+                and (states[id] == "available" or states[id] == "future") then
+                plan.ids[#plan.ids + 1] = id
+                if roots[id] then plan.starts = plan.starts + 1 else plan.future = plan.future + 1 end
+                plan.minimum = math.max(plan.minimum, P.records[id].minimum or 0)
+                if Q.Rewards then Q.Rewards.Read(id) end -- Static XP only; no client requests.
+            end
+            if optional[id] and not excluded[id] and P.records[id].zone == row.zone and states[id] ~= "completed" then plan.omitted = plan.omitted + 1 end
+            tick()
+        end
+        row.rewardPlan = plan
+    end
 end
 
 function P.LevelText(id)
@@ -630,7 +693,9 @@ function P.Query(command, argument, level, tick)
     end
     if command == "next" then
         P.Build(tick)
-        return {kind = "next", level = level, rows = P.Recommend(level, tick)}
+        local rows = P.Recommend(level, tick)
+        P.RewardPlans(rows, tick)
+        return {kind = "next", level = level, rows = rows}
     end
     P.BuildZones(tick)
     local matches = P.FindZones(command == "zones" and "" or argument)
@@ -735,11 +800,19 @@ local function queryJob(current)
     local data = P.Query(current.command, current.argument, current.level, coroutine.yield)
     if current.previous and data.kind == "next" then
         -- Keep the session's recommendations/order; only refresh their counts.
-        local byZone, rows = {}, {}
+        local byZone, rows, missing = {}, {}, {}
         for _, row in ipairs(data.rows) do byZone[row.zone] = row end
         for _, old in ipairs(current.previous.rows) do
-            rows[#rows + 1] = byZone[old.zone] or {zone = old.zone, name = old.name, available = 0, active = 0, total = 0}
+            local row = byZone[old.zone]
+            if not row then
+                row = {zone = old.zone, name = old.name, available = 0, active = 0, total = 0}
+                missing[#missing + 1] = row
+            end
+            rows[#rows + 1] = row
         end
+        -- A retained zone can still have available starts outside the +/-3
+        -- ranking range even after its last level-appropriate quest is done.
+        if #missing > 0 then P.RewardPlans(missing, coroutine.yield) end
         data.rows = rows
     end
     data.stateRevision = current.stateRevision

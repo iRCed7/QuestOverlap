@@ -140,6 +140,16 @@ local found=inbound()
 check(found[1100000],'multi-zone chain start included')
 same(found[1100000].route.destination,1100002,'chain reaches destination quest')
 same(found[1100000].route.hops,2,'chain step count')
+local rewardZones={{zone=10},{zone=20}}
+P.RewardPlans(rewardZones)
+local rewardIDs={}; for _,id in ipairs(rewardZones[1].rewardPlan.ids) do rewardIDs[id]=true end
+check(rewardIDs[1100000] and rewardIDs[1100010],'reward plan includes currently available local roots')
+check(not rewardIDs[1100001] and not rewardIDs[1100002],'reward plan excludes rewards in other zones')
+local highIDs={}; for _,id in ipairs(rewardZones[2].rewardPlan.ids) do highIDs[id]=true end
+check(highIDs[1100004] and highIDs[1100005],'reward starts include all available levels, not just recommendation range')
+check(not highIDs[1100006] and not highIDs[1100007] and not highIDs[1100008],'active completed and incompatible quests excluded from reward totals')
+check(not highIDs[1100020] and not highIDs[1100021],'repeatable and dungeon rewards excluded')
+check(not rewardIDs[1100012] and not rewardIDs[1100014],'optional breadcrumb and exclusive reward omitted')
 same(found[1100000].detour.count,1,'detour counts destination descendants only')
 same(found[1100010].detour.count,1,'direct delivery includes pickup itself once')
 same(found[1100000].groups[1].zone,10,'pickup group keeps canonical zone without coordinates')
@@ -357,6 +367,16 @@ same(P.Cached('zone','20'),refreshedResult,'pending worker publishes only curren
 local liveIDs={}; for _,row in ipairs(refreshedResult.rows) do liveIDs[row.id]=true end
 check(not liveIDs[1100000] and liveIDs[1100001],'turn-in removes starter and reveals eligible later pickup')
 T.completed[1100000],T.completed[1100003]=nil,nil
+local savedRecommend=P.Recommend
+P.Recommend=function() return {} end
+P.MarkStatesDirty()
+P.Request('next','',function(data) refreshedResult=data end,uiOwner,true); drain()
+local retained
+for _,row in ipairs(refreshedResult.rows) do if row.zone==20 then retained=row end end
+check(retained and retained.total==0,'session keeps a zone after its ranking-range quests run out')
+local retainedIDs={}; for _,id in ipairs(retained.rewardPlan.ids) do retainedIDs[id]=true end
+check(retainedIDs[1100004] and retainedIDs[1100005],'retained zone still estimates available starts outside ranking range')
+P.Recommend=savedRecommend
 P.MarkStatesDirty()
 P.Request('zone','20',function(data) refreshedResult=data end,uiOwner,true); drain()
 check(refreshedResult.counts.completed==1,'subsequent event refresh does not retain stale completion counts')
@@ -466,3 +486,36 @@ for _,row in ipairs(realOverview) do
     if row.status=='future' then realLocked=true end
 end
 check(realLocked,'installed Riverglades overview includes locked future quests')
+-- Reward-only traversal: two starters share a local follow-up after an outside
+-- step. A cycle and alternative branch must not inflate or hang the estimate.
+do
+    local saved={records=P.records,byZone=P.byZone,previous=P.previous,following=P.following,
+        status=Q.PlannerStatus,db=Q.db,zones=Q.zoneDB,rewards=Q.Rewards}
+    local statuses={[1]='available',[2]='available',[3]='future',[4]='future',
+        [5]='active',[6]='completed',[7]='future',[8]='future',[9]='future',[10]='future',
+        [11]='future',[12]='future',[13]='active'}
+    P.records={}
+    for id in pairs(statuses) do P.records[id]={zone=id==3 and 20 or id==13 and 30 or 10,minimum=id==3 and 45 or 10} end
+    P.byZone={[10]={1,2,4,5,6,7,8,9,10,11,12},[30]={13}}
+    P.previous={}
+    P.following={[1]={3,5,7,9,11},[2]={3},[3]={4},[4]={1},[5]={6},[6]={10},[7]={8},[11]={12}}
+    Q.PlannerStatus=function(id) return statuses[id] end
+    Q.db={QueryQuestSingle=function(id,field) if id==7 and field=='exclusiveTo' then return {99} end
+        if id==9 and field=='breadcrumbForQuestId' then return 4 end end,
+        IsRepeatable=function(id) return id==11 end}
+    Q.zoneDB={IsDungeonZone=function() return false end}
+    local reads,ticks={},0
+    Q.Rewards={Read=function(id) reads[#reads+1]=id end}
+    local rewardRows={{zone=10},{zone=30}}
+    P.RewardPlans(rewardRows,function() ticks=ticks+1; assert(ticks<100,'reward traversal must terminate') end)
+    local plan=rewardRows[1].rewardPlan
+    same(table.concat(plan.ids,','),'1,2,4,10','local totals deduplicate shared chains and traverse outside/completed steps')
+    same(plan.starts,2,'both available starters count once')
+    same(plan.future,2,'only local unaccepted descendants add future rewards')
+    same(plan.minimum,45,'outside intermediate level gate is visible')
+    same(plan.omitted,3,'optional and mutually exclusive branch descendants are omitted')
+    same(#reads,4,'static reward reads only touch included unique local quests')
+    same(#rewardRows[2].rewardPlan.ids,0,'an active-only zone has no available-start reward estimate')
+    P.records,P.byZone,P.previous,P.following=saved.records,saved.byZone,saved.previous,saved.following
+    Q.PlannerStatus,Q.db,Q.zoneDB,Q.Rewards=saved.status,saved.db,saved.zones,saved.rewards
+end

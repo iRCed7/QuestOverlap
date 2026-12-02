@@ -130,11 +130,12 @@ end}
 local dirty=0
 function P.MarkStatesDirty() cached={}; dirty=dirty+1 end
 InCombatLockdown=function() return uiCombat end
-local rewardWatch,rewardChanged,rewardRetries,rewardStarts,rewardStops=nil,nil,0,0,0
+local rewardWatch,rewardChanged,rewardRetries,rewardStarts,rewardStops,rewardTotalsOnly=nil,nil,0,0,0,nil
 local R={Read=function() return {xp=2500,money=12345,reputation={{name='Stormwind',value=250}},
     items={{name='Reward sword',count=1}},choices={{name='Choice shield',count=1},{name='Choice staff',count=1}},itemsKnown=true,choicesKnown=true} end,
     Stop=function() rewardStops=rewardStops+1; rewardWatch,rewardChanged=nil,nil end,
-    Watch=function(rows,callback) rewardStarts=rewardStarts+1; rewardWatch,rewardChanged=rows,callback end,
+    Watch=function(rows,callback,totalsOnly) rewardStarts=rewardStarts+1; rewardWatch,rewardChanged,rewardTotalsOnly=rows,callback,totalsOnly end,
+    Total=function(ids) return {count=#ids,xp=5000,xpKnown=1,money=0,moneyKnown=0} end,
     Retry=function() rewardRetries=rewardRetries+1 end}
 local logStamp,logReads='1:active',0
 local Q={Planner=P,Rewards=R,Giver=function() return 'From Known Giver - Riverglades' end,Call=function(fn,...) return fn(...) end,
@@ -500,6 +501,37 @@ check(detourText:find('Desolace / Travel Giver',1,true),'pickup group header nam
 check(detourText:find('Potential: 4 quest(s) in Riverglades',1,true),'detour destination quest count visible')
 check(detourText:find('up to level 45',1,true) and detourText:find('Extra prerequisites',1,true),'detour path levels and conditional unlocks visible')
 check(detourText:find('Destination quest - Choice: Useful sword',1,true),'detour reward example identifies quest and choice')
+
+-- Best-zone reward estimates never start client loading until explicitly asked.
+local startsBeforeGold=rewardStarts
+click(best)
+local estimate={kind='next',level=40,rows={{zone=16591,name='Riverglades',total=2,available=2,active=0,
+    rewardPlan={ids={1,2},starts=1,future=1,minimum=45,omitted=2}}}}
+respond(estimate)
+check(rewardStarts==startsBeforeGold,'Best zones does not automatically request gold')
+local estimateText=listed()
+check(estimateText:find('XP at level 40: 5000 (1/2 known; estimate)',1,true),'XP displays current level and partial coverage')
+check(estimateText:find('Net gold: unknown (0/2 known)',1,true),'missing gold is unknown rather than zero')
+check(estimateText:find('up to level 45',1,true) and estimateText:find('2 optional/alternative',1,true),'reward totals explain later level gates and omitted branches')
+local gold=control('Load gold')
+local goldRequests=requests
+click(gold)
+check(rewardTotalsOnly and #rewardWatch==2 and not gold.enabled,'Load gold starts one explicit totals-only queue')
+local goldTimers=#timers
+for i=1,100 do rewardChanged() end
+rewardChanged(true)
+check(#timers==goldTimers+1,'reward response bursts coalesce into one display update')
+timers[#timers].callback()
+check(requests==goldRequests and gold.enabled,'reward updates do not requery quest lists and re-enable the button')
+rewardChanged()
+local pendingGoldTimer=timers[#timers]
+click(panel.CloseButton)
+check(pendingGoldTimer.cancelled and not rewardWatch,'closing cancels pending gold redraw and loader')
+local startsAfterGold=rewardStarts
+click(launcher)
+check(requests==goldRequests and rewardStarts==startsAfterGold,'reopening cached Best zones does not reload quests or restart gold requests')
+click(rows()[1])
+if pending then respond(filtered) end
 
 -- Simulate a fresh login by reloading the UI with only saved preferences.
 -- No quest result is serialized; restoration always requests current state.

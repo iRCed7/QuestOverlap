@@ -4,6 +4,7 @@ Q.Rewards = R
 local frame = CreateFrame("Frame")
 local attempted, watched, queue, cursor, changed = {}, {}, {}, 1, nil
 local xpModule
+local moneyOnly
 
 local function number(value)
     if Q.Public(value) and type(value) == "number" and value == value and math.abs(value) < math.huge then return value end
@@ -27,9 +28,14 @@ local function rewardItem(fn, kind, index, id)
     return {name = name, count = count, id = itemID}
 end
 
-function R.Read(id, refresh)
+function R.Read(id, refresh, totalsOnly)
     if not refresh and R.values[id] then return R.values[id] end
     local result = {items = {}, choices = {}, reputation = {}}
+    if totalsOnly and R.values[id] then
+        local old = R.values[id]
+        result.items, result.choices = old.items, old.choices
+        result.itemsKnown, result.choicesKnown = old.itemsKnown, old.choicesKnown
+    end
     xpModule = xpModule or (QuestieLoader and Q.Call(QuestieLoader.ImportModule, QuestieLoader, "QuestXP"))
     -- QuestXP returns zero for absent data: check coverage before displaying it.
     local xpEntry = xpModule and xpModule.db and xpModule.db[id]
@@ -50,7 +56,7 @@ function R.Read(id, refresh)
     result.cached = refresh and Q.Call(HaveQuestData, id) == true or false
     if result.cached then
         result.money = number(Q.Call(GetQuestLogRewardMoney, id))
-        for _, spec in ipairs({
+        for _, spec in ipairs(totalsOnly and {} or {
             {kind = "reward", count = GetNumQuestLogRewards, info = GetQuestLogRewardInfo, target = "items"},
             {kind = "choice", count = GetNumQuestLogChoices, info = GetQuestLogChoiceInfo, target = "choices"},
         }) do
@@ -69,10 +75,29 @@ function R.Read(id, refresh)
     return result
 end
 
+-- Cached-only aggregation is safe to use while rendering Best zones. Coverage
+-- is explicit: missing values never masquerade as zero XP or zero gold.
+function R.Total(ids)
+    local total = {count = 0, xp = 0, xpKnown = 0, money = 0, moneyKnown = 0}
+    local seen = {}
+    for _, id in ipairs(ids or {}) do
+        if not seen[id] then
+            seen[id], total.count = true, total.count + 1
+            local reward = R.values[id]
+            if reward then
+                if reward.xp ~= nil then total.xp = total.xp + reward.xp; total.xpKnown = total.xpKnown + 1 end
+                if reward.money ~= nil then total.money = total.money + reward.money; total.moneyKnown = total.moneyKnown + 1 end
+            end
+        end
+    end
+    return total
+end
+
 function R.Stop()
     frame:SetScript("OnUpdate", nil)
     frame:UnregisterEvent("QUEST_DATA_LOAD_RESULT")
     watched, queue, cursor, changed = {}, {}, 1, nil
+    moneyOnly = nil
 end
 
 function R.Invalidate()
@@ -83,9 +108,10 @@ end
 local function request(id)
     if Q.Call(InCombatLockdown) then return end
     local before = R.values[id]
-    local value = R.Read(id, true)
+    local value = R.Read(id, true, moneyOnly)
     if value.cached then
-        if before and not before.cached and changed then changed() end
+        if changed and (not before or not before.cached or before.money ~= value.money
+            or before.itemsKnown ~= value.itemsKnown or before.choicesKnown ~= value.choicesKnown) then changed() end
         return
     end
     if attempted[id] then return end
@@ -103,19 +129,29 @@ function R.Retry(id)
     if changed then changed() end
 end
 
-function R.Watch(rows, callback)
+function R.Watch(rows, callback, totalsOnly)
     R.Stop()
+    moneyOnly = totalsOnly
     changed = callback
-    for _, row in ipairs(rows) do watched[row.id] = true; queue[#queue + 1] = row.id end
+    for _, row in ipairs(rows) do
+        if not watched[row.id] then
+            watched[row.id] = true; queue[#queue + 1] = row.id
+            if totalsOnly then attempted[row.id] = nil end -- Explicit Load gold may retry.
+        end
+    end
     frame:RegisterEvent("QUEST_DATA_LOAD_RESULT")
     frame:SetScript("OnUpdate", function()
         if Q.Call(InCombatLockdown) then frame:SetScript("OnUpdate", nil); return end
         local started = debugprofilestop()
-        -- Only this explicitly opened chain; at most two quest-data requests
+        -- Only the explicit chain/Load gold action; at most two quest-data requests
         -- per frame, no retries/timers/polling once the finite queue is sent.
         for _ = 1, 2 do
             local id = queue[cursor]
-            if not id then frame:SetScript("OnUpdate", nil); return end
+            if not id then
+                frame:SetScript("OnUpdate", nil)
+                if moneyOnly and changed then changed(true) end
+                return
+            end
             cursor = cursor + 1
             request(id)
             if debugprofilestop() - started >= 1.5 then return end
@@ -126,7 +162,7 @@ end
 frame:SetScript("OnEvent", function(_, _, id, success)
     if not Q.Public(id) or not Q.Public(success) then return end
     if watched[id] then
-        if success then R.Read(id, true) end
+        if success then R.Read(id, true, moneyOnly) end
         if changed then changed() end
     end
 end)

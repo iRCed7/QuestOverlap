@@ -2,6 +2,14 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.10.0 — Best-zone XP and gold estimates
+
+- Add reward plans to Best zones: all currently available quests assigned to each zone plus potential local follow-ups. Traverse intermediate steps elsewhere but count only the listed zone's rewards. Deduplicate shared quests across starters.
+- Show estimated XP at the player's current level, known net gold, available/future quest counts, later level requirements and data coverage. Unknown values stay unknown; partial coverage is a known subtotal. Exclude active, ready and completed quests, repeatables and dungeon/raid paths. Conservatively omit optional breadcrumbs and mutually exclusive paths, with a count of omitted steps.
+- Add Load gold for a user-triggered, finite client lookup, limited to two quest reads/requests per frame. No automatic bulk requests, item enumeration, quest-log selection changes or idle polling. Coalesce response redraws, preserve the reading position, and stop loading when closing/changing views or entering combat. Responses never requery quest lists.
+- Reuse session snapshots and static chain indexes; retain the existing quiet automatic-status checks and fixed recommendation order. A retained zone still gets estimates for lower/higher-level available quests after its ranking-range quests run out.
+- Validation: 499 automated checks against the installed 6,087-quest Forever database and simulated client state, plus all five Lua 5.1 syntax checks. Live-game rendering and server reward availability remain unverified. Questie has no money reward column; Forever may withhold unaccepted rewards. XP is an estimate, gold excludes loot/item sales, and follow-ups may need additional prerequisites. Zone ranking remains by quest count.
+
 ## 1.9.1 — Quiet automatic updates
 
 - Stop invalidating cached pages on every quest-log/objective notification. First compare the small accepted-quest registry and native turn-in readiness; ordinary kill/item progress does not recalculate zone lists.

@@ -5,6 +5,12 @@ local U -- The panel and its list rows are created only when first opened.
 local WIDTH, HEIGHT, CONTENT_WIDTH = 570, 500, 508
 local request, chooseZone, showChoices, showPickup, showChain
 local statusTimer, statesPending, scheduleStatusRefresh, forceStatus, logSignature
+local rewardUpdateTimer
+local function stopRewards()
+    if rewardUpdateTimer then rewardUpdateTimer:Cancel(); rewardUpdateTimer = nil end
+    R.Stop()
+    if U and U.loadGold then U.loadGold:SetEnabled(true); U.loadGold:SetText("Load gold") end
+end
 local function plain(value) return tostring(value or ""):gsub("|", "||") end
 local statusColors = {active = "ff33ff33", ready = "ff33ff33", available = "ffffff00", future = "ffaaaaaa", completed = "ff888888"}
 local filterOptions = {{"remaining", "Not completed", 130}, {"all", "All", 55},
@@ -158,17 +164,33 @@ local function showResult(data)
     U.pickups:SetShown(data.kind == "zone")
     U.clearPin:SetShown(data.kind == "zone" and U.zoneMode == "pickups")
     U.back:SetShown(data.kind == "chain")
+    U.loadGold:SetShown(data.kind == "next")
     showFilters(data.kind == "zone" and U.zoneMode == "quests")
     local items = {}
     if data.kind == "zones" then showChoices(); return end
     if data.kind == "next" then
         U.heading:SetText("Best zones for level " .. data.level)
-        U.description:SetText("Quest levels " .. math.max(1, data.level - 3) .. "-" .. (data.level + 3) .. ". Click a zone to check quests and acceptance requirements.")
+        U.description:SetText("Counts: levels " .. math.max(1, data.level - 3) .. "-" .. (data.level + 3) .. ". Rewards: all available starts + future quests in this zone.")
         for i, row in ipairs(data.rows) do
+            local details = ""
+            if row.rewardPlan then
+                local plan = row.rewardPlan
+                local total = R.Total(plan.ids)
+                local money = math.floor(math.abs(total.money))
+                local gold = (total.money < 0 and "-" or "") .. math.floor(money / 10000) .. "g " .. math.floor(money / 100) % 100 .. "s " .. money % 100 .. "c"
+                details = "\nReward plan: " .. plan.starts .. " available + " .. plan.future .. " future quests"
+                    .. "\nXP at level " .. data.level .. ": " .. (total.xpKnown > 0 and total.xp or total.count == 0 and "0" or "unknown")
+                    .. " (" .. total.xpKnown .. "/" .. total.count .. " known; estimate)"
+                    .. "\nNet gold: " .. (total.moneyKnown > 0 and gold or total.count == 0 and "0g" or "unknown")
+                    .. " (" .. total.moneyKnown .. "/" .. total.count .. " known)"
+                if plan.minimum > data.level then details = details .. "\nLater chain steps require up to level " .. plan.minimum .. "." end
+                if plan.future > 0 then details = details .. "\nPotential follow-ups; extra prerequisites may apply." end
+                if plan.omitted > 0 then details = details .. "\n" .. plan.omitted .. " optional/alternative steps excluded from totals." end
+            end
             items[#items + 1] = {key = "zone:" .. row.zone, zone = row.zone, text = "|cffffcc00" .. (i == 1 and "Recommended: " or "") .. plain(row.name)
-                .. "|r\n" .. row.total .. " quests  -  " .. row.available .. " available, " .. row.active .. " in your log"}
+                .. "|r\n" .. row.total .. " quests  -  " .. row.available .. " available, " .. row.active .. " in your log" .. details}
         end
-        U.status:SetText(#items .. " zones. Counts update with quests; order stays saved until level-up or Refresh.")
+        U.status:SetText("Quest rewards only: no kill XP, loot or item sale value. Ranking stays by quest count until Refresh/level-up.")
         if #items == 0 then items[1] = {text = "No eligible zone quests within three levels of your character."} end
     elseif data.kind == "chain" then
         U.heading:SetText("Chain & rewards: " .. questName(data.id))
@@ -283,6 +305,33 @@ local function watchRewards(data, serial)
     end)
 end
 
+local function loadGold()
+    if not U.data or U.data.kind ~= "next" then return end
+    if Q.Call(InCombatLockdown) then U.status:SetText("Load gold after combat."); return end
+    stopRewards()
+    local data, serial, rows, seen = U.data, U.serial, {}, {}
+    for _, zone in ipairs(data.rows) do
+        for _, id in ipairs(zone.rewardPlan and zone.rewardPlan.ids or {}) do
+            if not seen[id] then seen[id] = true; rows[#rows + 1] = {id = id} end
+        end
+    end
+    if #rows == 0 then return end
+    U.loadGold:SetEnabled(false); U.loadGold:SetText("Checking gold...")
+    local sent = false
+    R.Watch(rows, function(done)
+        if not U.frame:IsShown() or U.serial ~= serial or U.data ~= data then return end
+        sent = sent or done
+        if rewardUpdateTimer then return end
+        rewardUpdateTimer = C_Timer.NewTimer(0.25, function()
+            rewardUpdateTimer = nil
+            if not U.frame:IsShown() or U.serial ~= serial or U.data ~= data then return end
+            updateResult(data)
+            if sent then U.loadGold:SetEnabled(true); U.loadGold:SetText("Load gold") end
+            U.status:SetText("Known gold only; unavailable rewards stay unknown. Client responses do not recalculate quest lists.")
+        end)
+    end, true)
+end
+
 showChoices = function()
     if not P.names then return end
     local areas = P.FindZones(U.search:GetText())
@@ -304,7 +353,7 @@ end
 
 request = function(command, argument)
     if statusTimer then statusTimer:Cancel(); statusTimer = nil end
-    R.Stop()
+    stopRewards()
     U.autoBusy = nil
     if not statesPending then logSignature = Q.QuestLogSignature() end
     U.levelRefreshPending = nil
@@ -320,6 +369,7 @@ request = function(command, argument)
     U.pickups:Hide()
     U.clearPin:Hide()
     U.back:SetShown(command == "chain")
+    U.loadGold:Hide()
     showFilters(false)
     U.heading:SetText(command == "next" and "Best zones" or command == "zones" and "Choose a destination" or "Outside pickups")
     U.description:SetText("Checking quests...")
@@ -416,6 +466,8 @@ local function createPanel()
         U.zoneMode = "pickups"
         request("zone", tostring(U.returnZone))
     end)
+    U.loadGold = button(frame, "Load gold", 16, -70, 145, loadGold)
+    U.loadGold:Hide()
     local filterX = 18
     for _, option in ipairs(filterOptions) do
         local key = option[1]
@@ -469,7 +521,7 @@ local function createPanel()
         U.serial = U.serial + 1
         P.Cancel(U)
         U.autoBusy = nil
-        R.Stop()
+        stopRewards()
         busy(false)
         U.search:ClearFocus()
         frame:StopMovingOrSizing()
@@ -524,6 +576,7 @@ local function refreshStatuses()
         end
         if data == U.data then return end
         local previous = U.data
+        if previous.kind == "next" then stopRewards() end
         updateResult(data)
         if data.kind == "chain" then
             local sameIDs = #data.rows == #previous.rows
@@ -561,6 +614,7 @@ launcherEvents:SetScript("OnEvent", function(self, event, addon)
         end
         return
     elseif event == "PLAYER_REGEN_ENABLED" then
+        if U and U.loadGold and U.loadGold:IsShown() then U.loadGold:SetEnabled(true); U.loadGold:SetText("Load gold") end
         if U and U.levelRefreshPending then
             U.levelRefreshPending = nil
             if U.frame:IsShown() then request(U.command, U.argument) end

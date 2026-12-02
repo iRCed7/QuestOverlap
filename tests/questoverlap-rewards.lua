@@ -96,4 +96,27 @@ scripts.OnUpdate()
 check(callbacks>before and R.Read(106).itemsKnown,'reopening discovers data received while closed')
 check(R.Read(106).money==0 and #R.Read(106).items==0,'explicit client zero differs from unknown data')
 R.Stop()
+R.values[501]={xp=100,money=-50}
+R.values[502]={xp=0,money=0}
+local total=R.Total({501,502,503,501})
+check(total.count==3 and total.xp==100 and total.xpKnown==2,'totals deduplicate shared quests and distinguish missing XP from zero')
+check(total.money==-50 and total.moneyKnown==2,'net money includes required payments and preserves missing coverage')
+local moneyReads=0
+have[601]=true
+GetQuestLogRewardMoney=function(id) assert(id==601); moneyReads=moneyReads+1; return 250 end
+GetNumQuestLogRewards=function() error('gold-only lookup must not enumerate items') end
+GetNumQuestLogChoices=GetNumQuestLogRewards
+local sent=false
+R.Watch({{id=601},{id=601}},function(done) sent=sent or done end,true)
+while scripts.OnUpdate do scripts.OnUpdate() end
+check(moneyReads==1 and R.Total({601}).money==250,'gold action reads each unique quest once without item APIs')
+check(sent and not scripts.OnUpdate,'gold queue signals completion and leaves no per-frame work')
+R.Stop()
+GetNumQuestLogRewards=function() return 0 end
+GetNumQuestLogChoices=function() return 0 end
+local itemUpdates=0
+R.Watch({{id=601}},function() itemUpdates=itemUpdates+1 end)
+while scripts.OnUpdate do scripts.OnUpdate() end
+check(itemUpdates==1 and R.Read(601).itemsKnown,'opening a chain after gold loading publishes newly discovered item coverage')
+R.Stop()
 print('QuestOverlap rewards: '..checks..' checks passed')
