@@ -510,18 +510,23 @@ do
     local reads,ticks={},0
     Q.Rewards={Read=function(id) reads[#reads+1]=id end}
     local rewardRows={{zone=10},{zone=30}}
+    P.records[1].level=44; P.records[2].level=-1; P.records[4].level=50
+    P.records[3].level=60; P.records[7].level=70 -- Outside and excluded quests must not widen the range.
     P.RewardPlans(rewardRows,function() ticks=ticks+1; assert(ticks<200,'reward traversal must terminate') end,45)
     local plan=rewardRows[1].rewardPlan
     same(table.concat(plan.ids,','),'1,2,4,5,10','local totals deduplicate chains and include remaining active rewards')
     same(plan.starts,2,'both available starters count once')
+    check(plan.levelLow==44 and plan.levelHigh==50,'quest-level range uses only included local quests')
     same(plan.future,2,'only local unaccepted descendants add future rewards')
     same(plan.minimum,45,'outside intermediate level gate is visible')
     same(plan.omitted,3,'optional and mutually exclusive branch descendants are omitted')
     same(#reads,6,'static reward reads only touch included unique local quests')
     same(#rewardRows[2].rewardPlan.ids,1,'active-only zone includes its outstanding reward')
+    same(rewardRows[2].rewardPlan.levelLow,nil,'missing quest levels stay unknown')
     same(plan.stages[4],2,'later sequential quest is placed after its outside prerequisite')
     same(plan.active,1,'in-log total is part of currently obtainable plan')
     P.RewardPlans(rewardRows,nil,40)
+    check(rewardRows[1].rewardPlan.levelLow==40 and rewardRows[1].rewardPlan.levelHigh==44,'scaling quests use current level and blocked follow-ups leave the range')
     local low={}; for _,id in ipairs(rewardRows[1].rewardPlan.ids) do low[id]=true end
     check(not low[4] and low[1] and low[5],'high-level intermediate blocks all descendant rewards at current level')
     local originalGet=Q.db.QueryQuestSingle

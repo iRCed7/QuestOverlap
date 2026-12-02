@@ -469,6 +469,12 @@ function P.RewardPlans(rows, tick, level)
             if not excluded[id] and not optional[id] and P.records[id].zone == row.zone
                 and states[id] ~= "completed" and plan.stages[id] then
                 plan.ids[#plan.ids + 1] = id
+                local difficulty = P.records[id].level
+                if difficulty == -1 then difficulty = level end -- Questie scaling quests.
+                if type(difficulty) == "number" and difficulty > 0 then
+                    plan.levelLow = math.min(plan.levelLow or difficulty, difficulty)
+                    plan.levelHigh = math.max(plan.levelHigh or difficulty, difficulty)
+                end
                 if states[id] == "available" then plan.starts = plan.starts + 1
                 elseif states[id] == "active" or states[id] == "ready" then plan.active = plan.active + 1; plan.logged[id] = true
                 else plan.future = plan.future + 1 end

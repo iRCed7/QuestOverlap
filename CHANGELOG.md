@@ -2,6 +2,12 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.12.2 — Quest-level ranges in Best zones
+
+- Show a compact blue range such as [44~50] beside each zone name, using the lowest/highest known quest difficulty in its current plan. Include active quests and eligible follow-ups; excluded and other-zone quests do not widen the range.
+- Scaling quests use the current player level. Ignore unknown levels; show [?] when no included quest has a usable level. Compute the range during the existing cached planning pass, with no additional scans or client requests.
+- Validation: 559 automated checks against the installed 6,087-quest Forever database and simulated client state, plus all five Lua 5.1 syntax checks. Live-game visuals remain unverified.
+
 ## 1.12.1 — Clear abandoned-quest kill progress
 
 - When a quest leaves the log, discard its cached partial/finished kill counts before estimating it as an available quest again. Mark unavailable objective quantities as unknown until Load rewards obtains current data; never trigger an automatic unaccepted-objective request.

@@ -190,6 +190,7 @@ local function showResult(data)
         for i, entry in ipairs(R.Rank(data.rows, U.bestSort, data.level)) do
             local row = entry.row
             local plan, total = row.rewardPlan, entry.total
+            local range = plan and plan.levelLow and (plan.levelLow .. "~" .. plan.levelHigh) or "?"
             local available, active, count = plan and plan.starts or row.available, plan and plan.active or row.active, plan and #plan.ids or row.total
             local xp = (total.xpKnown > 0 or total.count == 0 or (total.killXP or 0) > 0) and ("~" .. total.xp) or "?"
             local gold = (total.moneyKnown > 0 or total.count == 0) and
@@ -198,12 +199,13 @@ local function showResult(data)
             local after = projection and ("~Level " .. projection.level .. (projection.capped and " (cap)" or " (" .. projection.percent .. "%)")) or "Level ?"
             items[#items + 1] = {key = "zone:" .. row.zone, zone = row.zone,
                 text = "|cffffcc00" .. (i == 1 and "|TInterface\\GossipFrame\\AvailableQuestIcon:14|t " or "") .. plain(row.name)
-                    .. "|r\nQuests: Available: |cff33ff33" .. available .. "|r  Total: |cffffcc00" .. count
+                    .. "|r  |cff66bbff[" .. range .. "]|r\nQuests: Available: |cff33ff33" .. available .. "|r  Total: |cffffcc00" .. count
                     .. "|r  In your log: |cff66bbff" .. active .. "|r"
                     .. "\n|TInterface\\Icons\\XP_Icon:16|t |cffbb88ff" .. xp
                     .. "|r    |TInterface\\MoneyFrame\\UI-GoldIcon:16|t |cffffcc00" .. gold
                     .. "|r    |cff66bbff" .. after .. "|r",
-                tip = {plain(row.name), "Quest XP: " .. (total.questXP or total.xp) .. " (" .. total.xpKnown .. "/" .. total.count .. " known)",
+                tip = {plain(row.name), "Quest levels: " .. range .. " (included quests; scaling quests use your level)",
+                    "Quest XP: " .. (total.questXP or total.xp) .. " (" .. total.xpKnown .. "/" .. total.count .. " known)",
                     "Estimated kills: " .. (total.kills or 0) .. " / XP: " .. (total.killXP or 0),
                     "Gold: " .. total.money .. " copper (" .. total.moneyKnown .. "/" .. total.count .. " known)",
                     "~ = estimate or partial data. ? = unavailable. Load rewards checks missing client data.",

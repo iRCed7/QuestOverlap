@@ -516,10 +516,11 @@ check(detourText:find('Destination quest - Choice: Useful sword',1,true),'detour
 local startsBeforeGold=rewardStarts
 click(best)
 local estimate={kind='next',level=40,rows={{zone=16591,name='Riverglades',total=2,available=2,active=0,
-    rewardPlan={ids={1,2},starts=1,future=1,minimum=45,omitted=2}}}}
+    rewardPlan={ids={1,2},starts=1,future=1,minimum=45,omitted=2,levelLow=44,levelHigh=50}}}}
 respond(estimate)
 check(rewardStarts==startsBeforeGold,'Best zones does not automatically request gold')
 local estimateText=listed()
+check(estimateText:find('[44~50]',1,true),'compact quest-level range appears beside zone name')
 check(estimateText:find('XP_Icon',1,true) and estimateText:find('~5000',1,true),'compact XP icon shows estimated combined total')
 check(estimateText:find('UI-GoldIcon',1,true) and estimateText:find('?',1,true),'missing gold stays visibly unknown beside coin icon')
 check(not estimateText:find('Reward plan',1,true) and not estimateText:find('Net gold',1,true)
