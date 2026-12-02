@@ -1,6 +1,6 @@
 {
   "name": "questoverlap",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "private": true,
   "description": "Development checks for the WoW Forever QuestOverlap addon",
   "scripts": {

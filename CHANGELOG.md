@@ -2,6 +2,14 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.11.0 — Reward sorting and projected levels
+
+- Add Sort: Quests, Sort: XP and Sort: Gold to Best zones. XP/gold sort descending by known subtotal with unknown rewards last and stable ties. Preserve the original session ranking and remember the selected display sort per character.
+- Show the approximate level and percent toward the next level after adding each zone plan's quest XP to the player's current XP bar. Use the same available-start/local-follow-up plan; mark partial data and stop at the client level cap.
+- Verify Forever's level thresholds against the live current-level requirement. Restricted/transient XP or an unrecognized future XP curve produces an unknown estimate. Hold quest reward rates at current values; no kill/exploration XP or quest-order simulation is included.
+- Sorting uses cached totals only. Reopening samples current XP without requerying quests or restarting gold loading. Gold responses can reorder the gold view while preserving the zone being read. No polling, new background scans or automatic reward requests.
+- Validation: 527 automated checks with the installed 6,087-quest Forever database and simulated client state, plus five Lua 5.1 syntax checks. Includes boundaries, multiple level-ups, cap, unknown/zero/negative values, stable sorts, saved preference and no-query/no-loader UI checks. Live-game visuals and server reward availability remain unverified.
+
 ## 1.10.0 — Best-zone XP and gold estimates
 
 - Add reward plans to Best zones: all currently available quests assigned to each zone plus potential local follow-ups. Traverse intermediate steps elsewhere but count only the listed zone's rewards. Deduplicate shared quests across starters.

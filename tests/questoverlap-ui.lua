@@ -138,6 +138,16 @@ local R={Read=function() return {xp=2500,money=12345,reputation={{name='Stormwin
     Total=function(ids) return {count=#ids,xp=5000,xpKnown=1,money=0,moneyKnown=0} end,
     Retry=function() rewardRetries=rewardRetries+1 end}
 local logStamp,logReads='1:active',0
+local sortMode,progressReads
+progressReads=0
+R.Rank=function(input,mode)
+    sortMode=mode
+    local output={}
+    for _,row in ipairs(input) do output[#output+1]={row=row,total=R.Total(row.rewardPlan and row.rewardPlan.ids or {})} end
+    return output
+end
+R.PlayerProgress=function() progressReads=progressReads+1; return {level=40} end
+R.Project=function() return {level=41,percent=25} end
 local Q={Planner=P,Rewards=R,Giver=function() return 'From Known Giver - Riverglades' end,Call=function(fn,...) return fn(...) end,
     QuestLogSignature=function() logReads=logReads+1; return logStamp end}
 assert(loadfile('QuestOverlap/UI.lua'))('QuestOverlap',Q)
@@ -513,6 +523,17 @@ local estimateText=listed()
 check(estimateText:find('XP at level 40: 5000 (1/2 known; estimate)',1,true),'XP displays current level and partial coverage')
 check(estimateText:find('Net gold: unknown (0/2 known)',1,true),'missing gold is unknown rather than zero')
 check(estimateText:find('up to level 45',1,true) and estimateText:find('2 optional/alternative',1,true),'reward totals explain later level gates and omitted branches')
+check(estimateText:find('After quest XP: ~level 41 (25% toward next)',1,true),'Best zones displays projected level and next-level progress')
+local sortRequests,sortStarts=requests,rewardStarts
+click(control('Sort: XP'))
+check(sortMode=='xp' and not control('Sort: XP').enabled and QuestOverlapCharDB.bestSort=='xp','XP sort selection and preference persist')
+check(listed():find('Most known XP:',1,true),'XP sort labels its leading result accurately')
+click(control('Sort: Gold'))
+check(sortMode=='money' and listed():find('Most known gold:',1,true),'gold sort uses known money totals')
+click(control('Sort: Quests'))
+check(sortMode=='quests' and listed():find('Recommended:',1,true),'quest sort restores ordinary ranking label')
+check(requests==sortRequests and rewardStarts==sortStarts,'sorting starts no planner queries or reward lookups')
+click(control('Sort: XP'))
 local gold=control('Load gold')
 local goldRequests=requests
 click(gold)
@@ -528,8 +549,10 @@ local pendingGoldTimer=timers[#timers]
 click(panel.CloseButton)
 check(pendingGoldTimer.cancelled and not rewardWatch,'closing cancels pending gold redraw and loader')
 local startsAfterGold=rewardStarts
+local progressBeforeOpen=progressReads
 click(launcher)
 check(requests==goldRequests and rewardStarts==startsAfterGold,'reopening cached Best zones does not reload quests or restart gold requests')
+check(progressReads==progressBeforeOpen+1,'reopening samples current XP progress without reloading quests')
 click(rows()[1])
 if pending then respond(filtered) end
 
@@ -555,10 +578,15 @@ check(pending.command=='zone' and pending.argument=='16591','fresh login restore
 check(panel.points[1][4]==140 and panel.points[1][5]==60,'fresh login restores panel position')
 respond(filtered)
 check(not control('Available').enabled,'fresh login restores status filter')
+check(QuestOverlapCharDB.bestSort=='xp','fresh login retains the selected Best zones sort')
 for _,f in ipairs(frames) do
     if f.parent==panel and f.kind=='ScrollFrame' then scroll=f end
     if f.parent==panel and f.kind=='EditBox' then search=f end
 end
+click(control('Best zones')); respond(estimate)
+check(sortMode=='xp' and not control('Sort: XP').enabled,'fresh login applies saved XP sort to Best zones')
+click(rows()[1])
+if pending then respond(filtered) end
 click(control('Outside pickups'))
 rows()[1].scripts.OnClick(rows()[1],'RightButton'); respond(chainData)
 events.scripts.OnEvent(events,'PLAYER_LOGOUT')

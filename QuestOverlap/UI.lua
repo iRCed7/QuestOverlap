@@ -28,6 +28,7 @@ local function saveView()
     saved.argument = U.command == "chain" and tostring(U.returnZone) or U.argument
     saved.zoneMode = U.command == "chain" and "pickups" or U.zoneMode
     saved.filter, saved.search = U.filter, U.search:GetText()
+    saved.bestSort = U.bestSort
 end
 
 local function savePosition()
@@ -165,17 +166,24 @@ local function showResult(data)
     U.clearPin:SetShown(data.kind == "zone" and U.zoneMode == "pickups")
     U.back:SetShown(data.kind == "chain")
     U.loadGold:SetShown(data.kind == "next")
+    for mode, control in pairs(U.sortButtons) do
+        control:SetShown(data.kind == "next")
+        control:SetEnabled(mode ~= U.bestSort)
+    end
     showFilters(data.kind == "zone" and U.zoneMode == "quests")
     local items = {}
     if data.kind == "zones" then showChoices(); return end
     if data.kind == "next" then
         U.heading:SetText("Best zones for level " .. data.level)
         U.description:SetText("Counts: levels " .. math.max(1, data.level - 3) .. "-" .. (data.level + 3) .. ". Rewards: all available starts + future quests in this zone.")
-        for i, row in ipairs(data.rows) do
+        local progress = R.PlayerProgress()
+        if progress and progress.level ~= data.level then progress = nil end
+        for i, entry in ipairs(R.Rank(data.rows, U.bestSort)) do
+            local row = entry.row
             local details = ""
             if row.rewardPlan then
                 local plan = row.rewardPlan
-                local total = R.Total(plan.ids)
+                local total = entry.total
                 local money = math.floor(math.abs(total.money))
                 local gold = (total.money < 0 and "-" or "") .. math.floor(money / 10000) .. "g " .. math.floor(money / 100) % 100 .. "s " .. money % 100 .. "c"
                 details = "\nReward plan: " .. plan.starts .. " available + " .. plan.future .. " future quests"
@@ -183,14 +191,19 @@ local function showResult(data)
                     .. " (" .. total.xpKnown .. "/" .. total.count .. " known; estimate)"
                     .. "\nNet gold: " .. (total.moneyKnown > 0 and gold or total.count == 0 and "0g" or "unknown")
                     .. " (" .. total.moneyKnown .. "/" .. total.count .. " known)"
+                local projection = R.Project(total, progress)
+                details = details .. "\nAfter quest XP: " .. (projection and ("~level " .. projection.level
+                    .. (projection.capped and " (cap)" or " (" .. projection.percent .. "% toward next)")
+                    .. (projection.partial and " [known XP only]" or "")) or "unknown")
                 if plan.minimum > data.level then details = details .. "\nLater chain steps require up to level " .. plan.minimum .. "." end
                 if plan.future > 0 then details = details .. "\nPotential follow-ups; extra prerequisites may apply." end
                 if plan.omitted > 0 then details = details .. "\n" .. plan.omitted .. " optional/alternative steps excluded from totals." end
             end
-            items[#items + 1] = {key = "zone:" .. row.zone, zone = row.zone, text = "|cffffcc00" .. (i == 1 and "Recommended: " or "") .. plain(row.name)
+            items[#items + 1] = {key = "zone:" .. row.zone, zone = row.zone, text = "|cffffcc00"
+                .. (i == 1 and (U.bestSort == "quests" and "Recommended: " or U.bestSort == "xp" and "Most known XP: " or "Most known gold: ") or "") .. plain(row.name)
                 .. "|r\n" .. row.total .. " quests  -  " .. row.available .. " available, " .. row.active .. " in your log" .. details}
         end
-        U.status:SetText("Quest rewards only: no kill XP, loot or item sale value. Ranking stays by quest count until Refresh/level-up.")
+        U.status:SetText("Estimates use your current XP bar and today's quest XP rates. Partial totals use known rewards only; no kill/exploration XP.")
         if #items == 0 then items[1] = {text = "No eligible zone quests within three levels of your character."} end
     elseif data.kind == "chain" then
         U.heading:SetText("Chain & rewards: " .. questName(data.id))
@@ -370,6 +383,7 @@ request = function(command, argument)
     U.clearPin:Hide()
     U.back:SetShown(command == "chain")
     U.loadGold:Hide()
+    for _, control in pairs(U.sortButtons) do control:Hide() end
     showFilters(false)
     U.heading:SetText(command == "next" and "Best zones" or command == "zones" and "Choose a destination" or "Outside pickups")
     U.description:SetText("Checking quests...")
@@ -431,7 +445,8 @@ local function createPanel()
     frame.TitleText:SetText("QuestOverlap")
     table.insert(UISpecialFrames, "QuestOverlapPanel")
     U = {frame = frame, rows = {}, items = {}, serial = 0, command = "next", zoneMode = "quests",
-        filter = "remaining", filters = {}, mapSelection = {}}
+        filter = "remaining", filters = {}, mapSelection = {}, sortButtons = {}, bestSort = "quests"}
+    if saved.bestSort == "xp" or saved.bestSort == "money" then U.bestSort = saved.bestSort end
     if saved.command == "zone" and type(saved.argument) == "string" and tonumber(saved.argument) then
         U.command, U.argument = "zone", saved.argument
     elseif saved.command == "zones" then U.command = "zones" end
@@ -468,6 +483,14 @@ local function createPanel()
     end)
     U.loadGold = button(frame, "Load gold", 16, -70, 145, loadGold)
     U.loadGold:Hide()
+    for _, option in ipairs({{"quests", "Sort: Quests", 169, 125}, {"xp", "Sort: XP", 302, 100}, {"money", "Sort: Gold", 410, 144}}) do
+        local mode = option[1]
+        U.sortButtons[mode] = button(frame, option[2], option[3], -70, option[4], function()
+            U.bestSort = mode
+            showResult(U.data) -- Cached totals only; no planner or reward requests.
+        end)
+        U.sortButtons[mode]:Hide()
+    end
     local filterX = 18
     for _, option in ipairs(filterOptions) do
         local key = option[1]
@@ -534,7 +557,8 @@ function Q.ToggleUI()
     if U.frame:IsShown() then U.frame:Hide(); return end
     U.frame:Show()
     if not U.data or P.Cached(U.command, U.argument) ~= U.data then request(U.command, U.argument)
-    elseif U.data.kind == "chain" then watchRewards(U.data, U.serial) end
+    elseif U.data.kind == "chain" then watchRewards(U.data, U.serial)
+    elseif U.data.kind == "next" then updateResult(U.data) end -- Fresh XP bar, same quest snapshot.
     if statesPending then scheduleStatusRefresh() end
 end
 

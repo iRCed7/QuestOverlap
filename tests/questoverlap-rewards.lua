@@ -119,4 +119,44 @@ R.Watch({{id=601}},function() itemUpdates=itemUpdates+1 end)
 while scripts.OnUpdate do scripts.OnUpdate() end
 check(itemUpdates==1 and R.Read(601).itemsKnown,'opening a chain after gold loading publishes newly discovered item coverage')
 R.Stop()
+-- Current XP progress plus the displayed quest subtotal, not kill estimates.
+local playerLevel,playerXP,playerMax,playerCap=46,50000,123200,60
+UnitLevel=function() return playerLevel end
+UnitXP=function() return playerXP end
+UnitXPMax=function() return playerMax end
+GetMaxPlayerLevel=function() return playerCap end
+local progress=R.PlayerProgress()
+local projected=R.Project({count=2,xpKnown=2,xp=200000},progress)
+check(projected.level==47 and projected.percent==98,'projection includes current bar progress and correct Forever next-level threshold')
+projected=R.Project({count=2,xpKnown=1,xp=123200+129100+135100-50000},progress)
+check(projected.level==49 and projected.percent==0 and projected.partial,'multiple level-ups and exact boundaries retain partial coverage')
+check(R.Project({count=1,xpKnown=0,xp=0},progress)==nil,'fully unknown XP never predicts zero gain')
+projected=R.Project({count=0,xpKnown=0,xp=0},progress)
+check(projected.level==46 and projected.percent==40,'empty plan retains current level and XP bar')
+playerLevel,playerXP,playerMax=59,200000,209800
+projected=R.Project({count=1,xpKnown=1,xp=500000},R.PlayerProgress())
+check(projected.level==60 and projected.capped,'projection stops at Forever level cap')
+playerLevel,playerXP,playerMax=60,0,0
+check(R.Project({count=1,xpKnown=0,xp=0},R.PlayerProgress()).capped,'max-level player needs no XP-bar denominator')
+playerLevel,playerXP,playerMax=46,50,100
+check(R.Project({count=1,xpKnown=1,xp=100},R.PlayerProgress())==nil,'changed server curve is not extrapolated as Classic')
+check(R.Project({count=1,xpKnown=1,xp=25},R.PlayerProgress()).percent==75,'live current-level threshold remains usable within the level')
+playerXP=secret
+check(R.PlayerProgress()==nil,'restricted player XP safely suppresses projection')
+playerXP,playerMax=100,100
+check(R.PlayerProgress()==nil,'transient level-up XP state safely suppresses projection')
+playerXP,playerCap=0,80
+check(R.PlayerProgress()==nil,'unsupported cap cannot silently use another expansion curve')
+R.values[701]={xp=100,money=10}; R.values[702]={xp=200,money=-5}; R.values[703]={xp=100,money=0}
+local ranking={{zone=1,rewardPlan={ids={701}}},{zone=2,rewardPlan={ids={702}}},
+    {zone=3,rewardPlan={ids={703}}},{zone=4,rewardPlan={ids={704}}}}
+local ranked=R.Rank(ranking,'xp')
+check(ranked[1].row.zone==2 and ranked[2].row.zone==1 and ranked[3].row.zone==3 and ranked[4].row.zone==4,'XP sort descends by known subtotal with stable ties and unknown last')
+ranked=R.Rank(ranking,'money')
+check(ranked[1].row.zone==1 and ranked[2].row.zone==3 and ranked[3].row.zone==2 and ranked[4].row.zone==4,'gold sort distinguishes zero, required payments and unknown')
+check(ranking[1].zone==1 and ranking[2].zone==2,'reward sorts do not mutate cached quest ranking')
+ranked=R.Rank(ranking,'quests')
+check(ranked[2].row.zone==2,'quest sort restores session recommendation order')
+R.values[704]={money=20}
+check(R.Rank(ranking,'money')[1].row.zone==4,'newly loaded gold participates in sorting')
 print('QuestOverlap rewards: '..checks..' checks passed')
