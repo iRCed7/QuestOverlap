@@ -221,7 +221,8 @@ local tabRequests=requests
 click(pickups)
 check(requests==tabRequests,'tab switch reuses completed query')
 check(rows()[1].zone==nil and rows()[1].chain and rows()[1].mouse,'outside rows support chain preview even without map coordinates')
-check(rows()[1].text.text:find('Desolace',1,true) and rows()[1].text.text:find('2 follow-up',1,true),'pickup locations and chain detail visible')
+check(rows()[1].text.text:find('Desolace',1,true) and rows()[1].text.text:find('[40]',1,true)
+    and rows()[1].text.text:find('Chain',1,true) and rows()[1].text.text:find('~2500',1,true),'compact pickup shows level, source, chain and XP')
 scroll:SetVerticalScroll(scroll.child.height-scroll.height)
 local lastPickup=false
 for _,r in ipairs(rows()) do if r:IsShown() and r.text.text:find('Giver 40 -',1,true) then lastPickup=true end end
@@ -269,16 +270,19 @@ check(panel:IsShown(),'minimap icon reopens panel')
 check(not pending,'reopening completed view uses cached page without request')
 check(#rows()<=11,'repeated views reuse widget pool')
 for _,f in ipairs(frames) do check(f.scripts.OnUpdate==nil,'no UI frame has a polling script') end
--- A single long pickup remains scrollable instead of truncating its text.
+-- Many sources cannot turn a single pickup into an oversized wall of text.
 click(best); respond(recommendations); click(rows()[1])
 local long={}
 for i=1,120 do long[i]='Long pickup location '..i..' - Stranglethorn Vale' end
 respond({kind='zone',zone=16591,name='Riverglades',quests={},counts=emptyCounts,rows={{id=1,pickups=long,route={destination=2,reason='turn-in',hops=1}}}})
 click(pickups)
-check(scroll.child.height>scroll.height,'long quest detail grows scroll extent')
-check(rows()[1].text.text:find('location 120',1,true),'long pickup detail is not truncated')
-scroll:SetVerticalScroll(scroll.child.height-scroll.height)
-check(rows()[1]:IsShown(),'oversized row stays rendered while scrolled to its bottom')
+check(scroll.child.height<=scroll.height,'many sources keep the pickup row compact')
+check(rows()[1].text.text:find('location 1 -',1,true) and not rows()[1].text.text:find('location 120',1,true),'only primary source appears in list')
+local pickupHover, savedAddLine={},GameTooltip.AddLine
+GameTooltip.AddLine=function(_,text) pickupHover[#pickupHover+1]=text end
+rows()[1].scripts.OnEnter(rows()[1])
+GameTooltip.AddLine=savedAddLine
+check(#pickupHover==10 and pickupHover[10]:find('+115 more',1,true),'source hover is bounded with omitted count')
 -- Filter through the real controls; gather every scrollable row, not just the
 -- initial viewport. No filter click should schedule another planner request.
 local remaining,all,active,available,lockedFilter=control('Not completed'),control('All'),control('Active'),control('Available'),control('Locked')
@@ -360,11 +364,12 @@ check(pending~=nil,'deferred refresh resumes after combat'); respond(filtered)
 local shownLocation, pinCleared, mapFails
 P.ShowPickup=function(_,location) shownLocation=location; if mapFails then return false,'Map blocked' end; return true end
 P.ClearMapPin=function() pinCleared=true; return true end
-local locations={{label='Desolace source'},{label='STV source'}}
+local locations={{label='Travel Giver - Desolace',x=44.5,y=55},{label='STV source'}}
 filtered.rows={{id=1,pickups={'Giver - Desolace'},locations=locations,route={destination=2,reason='turn-in',hops=1}}}
 click(refresh); respond(filtered); click(pickups)
 local mapRequests=requests
 check(rows()[1].mouse and rows()[1].pickup,'outside quest with coordinates clickable')
+check(rows()[1].text.text:find('Travel Giver - Desolace (44.5, 55.0)',1,true),'displayed source and coordinates match first map target')
 click(rows()[1])
 check(shownLocation==locations[1] and not panel:IsShown(),'click opens first known pickup map and dismisses panel')
 click(launcher)
@@ -501,16 +506,26 @@ local afterText,afterOffset=topAnchor()
 check(anchorText and afterText==anchorText and afterOffset==anchorOffset,'changed list preserves the quest being read after scrolling during a query')
 click(refresh); respond(filtered)
 
--- Structured pickup groups do not duplicate quests; summaries show their
--- potential destination work, path levels and per-quest reward examples.
+-- Verbose detour data stays out of the compact list; full chain remains on right-click.
 filtered.rows[1].groups={{key='405:npc:1',zoneName='Desolace',giver='Travel Giver'}}
 filtered.rows[1].detour={count=4,minimum=45,rewards={'Destination quest - Choice: Useful sword'}}
 click(pickups)
 local detourText=listed()
-check(detourText:find('Desolace / Travel Giver',1,true),'pickup group header names zone and giver')
-check(detourText:find('Potential: 4 quest(s) in Riverglades',1,true),'detour destination quest count visible')
-check(detourText:find('up to level 45',1,true) and detourText:find('Extra prerequisites',1,true),'detour path levels and conditional unlocks visible')
-check(detourText:find('Destination quest - Choice: Useful sword',1,true),'detour reward example identifies quest and choice')
+check(detourText:find('Travel Giver - Desolace',1,true),'compact source names giver and zone')
+check(not detourText:find('Potential:',1,true),'detour destination count omitted from list')
+check(not detourText:find('up to level',1,true) and not detourText:find('Extra prerequisites',1,true),'verbose path requirements omitted from list')
+check(not detourText:find('Useful sword',1,true) and detourText:find('~2500',1,true),'pickup XP replaces verbose reward examples')
+filtered.rows[1].route.hops=0
+P.following={[1]={2}}
+click(zoneQuests); click(pickups)
+check(listed():find('Chain',1,true),'direct destination with known follow-up still marked as chain')
+P.following=nil
+local savedRead=R.Read
+R.Read=function() return {} end
+click(zoneQuests); click(pickups)
+check(listed():find('Single',1,true) and listed():find('|cffbb88ff?|r',1,true),'standalone pickup and unknown XP remain explicit')
+R.Read=savedRead
+filtered.rows[1].route.hops=1
 
 -- Best-zone reward estimates never start client loading until explicitly asked.
 local startsBeforeGold=rewardStarts

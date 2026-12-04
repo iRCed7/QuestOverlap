@@ -266,38 +266,31 @@ local function showResult(data)
         end
     else
         U.heading:SetText("Before you go to " .. plain(data.name))
-        U.description:SetText("Grouped by pickup zone and giver. Left-click: map. Right-click: Chain & rewards.")
-        local lastGroup
+        U.description:SetText("Click a quest for its pickup map. Right-click for chain details.")
         for _, row in ipairs(data.rows) do
-            local route = row.route
-            local lines = {"|cffffff00" .. plain(P.records[row.id].name) .. "|r  |cffaaaaaa[" .. row.id .. "]|r"}
-            local group = row.groups and row.groups[1]
-            if group and group.key ~= lastGroup then
-                table.insert(lines, 1, "|cffffcc00" .. plain(group.zoneName) .. " / " .. plain(group.giver) .. "|r")
-                lastGroup = group.key
-            end
-            lines[#lines + 1] = plain(P.LevelText(row.id)) .. "\nAvailable - can accept now"
-            for _, pickup in ipairs(row.pickups) do lines[#lines + 1] = "Pick up: " .. plain(pickup) end
-            lines[#lines + 1] = "|cffaaaaaaLeads to: " .. plain(P.records[route.destination].name)
-                .. " (" .. plain(route.reason) .. (route.hops > 0 and "; " .. route.hops .. " follow-up steps" or "; direct") .. ")|r"
-            lines[#lines + 1] = plain(P.LevelText(route.destination))
-            if row.detour then
-                local summary = row.detour
-                if P.DetourRewards then P.DetourRewards(summary, nil, true) end
-                lines[#lines + 1] = "Potential: " .. summary.count .. " quest(s) in " .. plain(data.name) .. " (including this pickup if relevant)."
-                lines[#lines + 1] = (summary.minimum > 0 and "Known path requires up to level " .. summary.minimum or "Path level requirement unknown")
-                    .. ". Extra prerequisites / alternative branches may apply."
-                for _, reward in ipairs(summary.rewards) do lines[#lines + 1] = "Reward example: " .. plain(reward) end
-                lines[#lines + 1] = #summary.rewards == 0 and "Rewards unknown; right-click to check client data."
-                    or "Reward examples are per quest; more or unknown rewards may exist."
-            end
-            local mapped = row.locations and #row.locations > 0
-            lines[#lines + 1] = mapped and "|cffffcc00Click to show pickup on map (" .. #row.locations .. " locations)|r"
-                or "|cffaaaaaaPickup coordinates unknown|r"
-            lines[#lines + 1] = "|cffffcc00Right-click: Chain & rewards|r"
-            items[#items + 1] = {key = "quest:" .. row.id, text = table.concat(lines, "\n"), pickup = mapped and row or nil, chain = row.id}
+            local record = P.records[row.id]
+            local level = record.level == -1 and "scales" or type(record.level) == "number" and record.level > 0 and record.level or "?"
+            local location = row.locations and row.locations[1]
+            local source = location and location.label or row.pickups[1] or "Pickup unknown"
+            local coordinates = location and type(location.x) == "number" and type(location.y) == "number"
+                and string.format(" (%.1f, %.1f)", location.x, location.y) or ""
+            local chain = row.route.hops > 0 or #(P.following and P.following[row.id] or {}) > 0
+                or #(P.previous and P.previous[row.id] or {}) > 0
+            local reward = R.Read(row.id)
+            local xp = reward.xp ~= nil and ("~" .. reward.xp) or "?"
+            local lines = {"|cffffff00[" .. level .. "] " .. plain(record.name) .. "|r  "
+                    .. (chain and "|cff66bbffChain|r" or "|cffaaaaaaSingle|r"),
+                "|cffdddddd" .. plain(source) .. coordinates .. "|r" .. (not location and " |cffaaaaaa(no pin)|r" or ""),
+                "|TInterface\\Icons\\XP_Icon:14|t |cffbb88ff" .. xp .. "|r"}
+            local tip = {plain(record.name), "XP is for this pickup quest only, estimated at your current level.",
+                location and "Click: pickup map. Click again after reopening to cycle known locations." or "Pickup coordinates are unavailable; no map pin can be placed.",
+                "Right-click: full chain, requirements and rewards."}
+            for index = 1, math.min(5, #row.pickups) do tip[#tip + 1] = plain(row.pickups[index]) end
+            if #row.pickups > 5 then tip[#tip + 1] = "+" .. (#row.pickups - 5) .. " more known pickup sources." end
+            items[#items + 1] = {key = "quest:" .. row.id, text = table.concat(lines, "\n"),
+                pickup = location and row or nil, chain = row.id, tip = tip}
         end
-        U.status:SetText(#data.rows .. " unique pickups. Multiple sources stay on one entry; quest events update availability.")
+        U.status:SetText(#data.rows .. " pickups. XP is per quest; hover for other sources.")
         if #items == 0 then items[1] = {text = "No known eligible outside pickups.\nLocked, completed, already accepted, and unknown-location quests are omitted."} end
     end
     showItems(items)

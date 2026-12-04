@@ -746,8 +746,11 @@ function P.Inbound(target, tick, statusLookup)
     for _, id in ipairs(queue) do
         if states[id] == "available" and routes[id] then
             local pickups, locations, groups = P.Pickups(id, target)
-            if #pickups > 0 then rows[#rows + 1] = {id = id, pickups = pickups, locations = locations, groups = groups,
-                route = routes[id], detour = P.Detour(id, target, tick, statusLookup)} end
+            if #pickups > 0 then
+                if Q.Rewards then Q.Rewards.Read(id) end -- Cache pickup XP in the bounded worker.
+                rows[#rows + 1] = {id = id, pickups = pickups, locations = locations, groups = groups,
+                    route = routes[id], detour = P.Detour(id, target, tick, statusLookup)}
+            end
         end
         tick()
     end

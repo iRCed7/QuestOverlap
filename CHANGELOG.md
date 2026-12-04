@@ -2,6 +2,14 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.12.3 — Compact outside pickups
+
+- Reduce each outside pickup to quest level/name, Chain/Single status, pickup giver/source and zone with known coordinates, and an XP icon/amount. Remove verbose destination paths, detour counts and reward examples from the list; retain full chain details on right-click.
+- Match the displayed source to the first map target. Left-click opens its pickup map/pin, preserving the cached page and scroll position on return. Keep source cycling and mark missing coordinates explicitly.
+- Preview up to five sources on hover with a remaining-source count, so a quest with many givers cannot fill the whole list. Show unknown XP as ? and scaling quest levels as scales.
+- Cache pickup XP during the existing bounded planner pass; no new background scans, client reward requests or polling. XP is for that pickup quest only.
+- Validation: 562 automated checks against the installed 6,098-quest Forever database and simulated client state, plus all five Lua 5.1 syntax checks. Live-game visuals remain unverified.
+
 ## 1.12.2 — Quest-level ranges in Best zones
 
 - Show a compact blue range such as [44~50] beside each zone name, using the lowest/highest known quest difficulty in its current plan. Include active quests and eligible follow-ups; excluded and other-zone quests do not widen the range.
