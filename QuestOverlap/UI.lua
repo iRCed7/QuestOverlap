@@ -13,8 +13,8 @@ local function stopRewards()
 end
 local function plain(value) return tostring(value or ""):gsub("|", "||") end
 local statusColors = {active = "ff33ff33", ready = "ff33ff33", available = "ffffff00", future = "ffaaaaaa", completed = "ff888888"}
-local filterOptions = {{"remaining", "Not completed", 130}, {"all", "All", 55},
-    {"active", "Active", 80}, {"available", "Available", 90}, {"future", "Locked", 75}}
+local filterOptions = {{"remaining", "Not completed"}, {"all", "All"},
+    {"active", "Active"}, {"available", "Available"}, {"future", "Locked"}}
 
 local function preferences()
     QuestOverlapCharDB = type(QuestOverlapCharDB) == "table" and QuestOverlapCharDB or {}
@@ -111,6 +111,9 @@ local function renderVisible()
                 row:SetScript("OnClick", function(self, mouseButton)
                     if mouseButton == "RightButton" and self.chain then showChain(self.chain)
                     elseif self.rewardID then R.Retry(self.rewardID)
+                    elseif self.group then
+                        U.expandedGroups[self.group] = not U.expandedGroups[self.group]
+                        showChoices()
                     elseif self.zone then chooseZone(self.zone)
                     elseif self.pickup then showPickup(self.pickup) end
                 end)
@@ -125,10 +128,11 @@ local function renderVisible()
                 U.rows[used] = row
             end
             row.zone = item.zone
+            row.group = item.group
             row.pickup = item.pickup
             row.chain, row.rewardID = item.chain, item.rewardID
             row.tip = item.tip
-            row:EnableMouse(item.zone ~= nil or item.pickup ~= nil or item.chain ~= nil or item.rewardID ~= nil)
+            row:EnableMouse(item.group ~= nil or item.zone ~= nil or item.pickup ~= nil or item.chain ~= nil or item.rewardID ~= nil)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", U.content, "TOPLEFT", 0, -item.offset)
             row:SetHeight(item.height)
@@ -138,6 +142,7 @@ local function renderVisible()
     end
     for i = used + 1, #U.rows do
         U.rows[i]:Hide(); U.rows[i].zone = nil; U.rows[i].pickup = nil
+        U.rows[i].group = nil
         U.rows[i].chain, U.rows[i].rewardID = nil, nil
     end
 end
@@ -158,13 +163,18 @@ local function showItems(items)
 end
 
 local function showFilters(shown)
-    for key, widget in pairs(U.filters) do
-        widget:SetShown(shown)
-        widget:SetEnabled(key ~= U.filter)
+    U.filterButton:SetShown(shown)
+    for _, option in ipairs(filterOptions) do
+        if option[1] == U.filter then U.filterButton:SetText("Status: " .. option[2] .. "  v") end
     end
+    -- Chain names can need two lines; zone pages keep the shorter header.
+    local chain = U.command == "chain"
+    U.heading:SetHeight(chain and 36 or 22)
+    U.description:ClearAllPoints()
+    U.description:SetPoint("TOPLEFT", 18, chain and -142 or -128)
     U.scroll:ClearAllPoints()
-    U.scroll:SetPoint("TOPLEFT", 18, shown and -216 or -183)
-    U.scroll:SetHeight(HEIGHT - (shown and 262 or 229))
+    U.scroll:SetPoint("TOPLEFT", 18, chain and -176 or -158)
+    U.scroll:SetHeight(HEIGHT - (chain and 222 or 204))
 end
 
 local function showResult(data)
@@ -352,12 +362,34 @@ showChoices = function()
     if not P.names then return end
     local areas = P.FindZones(U.search:GetText())
     local items = {}
-    for _, area in ipairs(areas) do
-        items[#items + 1] = {zone = area, text = "|cffffcc00" .. plain(P.names[area]) .. "|r"}
+    local searching = U.search:GetText():find("%S") ~= nil
+    if searching then
+        for _, area in ipairs(areas) do
+            items[#items + 1] = {zone = area, text = "|cffffcc00" .. plain(P.names[area]) .. "|r"}
+        end
+    else
+        local groups = {}
+        for _, area in ipairs(areas) do
+            local group = P.zoneGroups and P.zoneGroups[area] or 99
+            groups[group] = groups[group] or {}
+            groups[group][#groups[group] + 1] = area
+        end
+        local order = {}; for group in pairs(groups) do order[#order + 1] = group end
+        table.sort(order)
+        for _, group in ipairs(order) do
+            local expanded = U.expandedGroups[group]
+            items[#items + 1] = {group = group, text = "|cffffcc00" .. (expanded and "[-] " or "[+] ")
+                .. plain(P.groupNames and P.groupNames[group] or "Other zones") .. "|r  |cffaaaaaa(" .. #groups[group] .. ")|r"}
+            if expanded then
+                for _, area in ipairs(groups[group]) do
+                    items[#items + 1] = {zone = area, text = "    " .. plain(P.names[area])}
+                end
+            end
+        end
     end
     U.heading:SetText("Choose a destination")
-    U.description:SetText("Search for a zone, then click its name to see what to pick up before traveling.")
-    U.status:SetText(#items .. " matching zones")
+    U.description:SetText("Expand a continent or search all zones. Click a zone to see its quests.")
+    U.status:SetText(#areas .. " zones" .. (searching and " matching search" or " grouped by continent"))
     if #items == 0 then items[1] = {text = "No matching zone. Try a shorter name, such as Riverglades or STV."} end
     showItems(items)
 end
@@ -448,7 +480,7 @@ local function createPanel()
     frame.TitleText:SetText("QuestOverlap")
     table.insert(UISpecialFrames, "QuestOverlapPanel")
     U = {frame = frame, rows = {}, items = {}, serial = 0, command = "next", zoneMode = "quests",
-        filter = "remaining", filters = {}, mapSelection = {}, sortButtons = {}, bestSort = "quests"}
+        filter = "remaining", expandedGroups = {}, mapSelection = {}, sortButtons = {}, bestSort = "quests"}
     if saved.bestSort == "xp" or saved.bestSort == "money" then U.bestSort = saved.bestSort end
     if saved.command == "zone" and type(saved.argument) == "string" and tonumber(saved.argument) then
         U.command, U.argument = "zone", saved.argument
@@ -494,15 +526,17 @@ local function createPanel()
         end)
         U.sortButtons[mode]:Hide()
     end
-    local filterX = 18
-    for _, option in ipairs(filterOptions) do
-        local key = option[1]
-        U.filters[key] = button(frame, option[2], filterX, -183, option[3], function()
-            U.filter = key
-            showResult(U.data)
+    U.filterButton = button(frame, "Status: Not completed  v", 310, -70, 240, function(self)
+        MenuUtil.CreateContextMenu(self, function(_, root)
+            for _, option in ipairs(filterOptions) do
+                local key = option[1]
+                root:CreateRadio(option[2], function() return U.filter == key end, function()
+                    U.filter = key
+                    showResult(U.data) -- Filter the cached page; no planner request.
+                end)
+            end
         end)
-        filterX = filterX + option[3] + 6
-    end
+    end)
     U.searchLabel = label(frame, "Search", 18, -76, 55, "GameFontNormal")
     U.search = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
     U.search:SetSize(WIDTH - 102, 24)
@@ -521,19 +555,19 @@ local function createPanel()
             if #matches == 1 then chooseZone(matches[1]) end
         end
     end)
-    U.heading = label(frame, "", 18, -103, WIDTH - 36, "GameFontNormalLarge")
-    U.heading:SetHeight(36)
+    U.heading = label(frame, "", 18, -102, WIDTH - 36, "GameFontNormalLarge")
+    U.heading:SetHeight(22)
     U.heading:SetJustifyV("TOP")
-    U.description = label(frame, "", 18, -143, WIDTH - 36, "GameFontHighlightSmall")
-    U.description:SetHeight(32)
+    U.description = label(frame, "", 18, -128, WIDTH - 36, "GameFontHighlightSmall")
+    U.description:SetHeight(26)
     U.description:SetJustifyV("TOP")
     -- Forever's ScrollFrameTemplate installs its MinimalScrollBar and wheel
     -- handlers through ScrollUtil. Keep those handlers and hook our renderer.
     U.scroll = CreateFrame("ScrollFrame", nil, frame, "ScrollFrameTemplate")
-    U.scroll:SetPoint("TOPLEFT", 18, -183)
-    U.scroll:SetSize(CONTENT_WIDTH, HEIGHT - 229)
+    U.scroll:SetPoint("TOPLEFT", 18, -158)
+    U.scroll:SetSize(CONTENT_WIDTH, HEIGHT - 204)
     U.content = CreateFrame("Frame", nil, U.scroll)
-    U.content:SetSize(CONTENT_WIDTH, HEIGHT - 229)
+    U.content:SetSize(CONTENT_WIDTH, HEIGHT - 204)
     U.scroll:SetScrollChild(U.content)
     U.scroll:HookScript("OnVerticalScroll", renderVisible)
     U.measure = label(frame, "", 0, 0, CONTENT_WIDTH - 12)

@@ -3,7 +3,7 @@
 A lightweight quest-planning addon powered by the **Forever builds of Questie and QuestieDB**.
 
 - Mob tooltips show a compact count of unaccepted quests you can accept now, including quest-item drops. Hold Shift for names, levels and pickup details.
-- Find zones with quests around your level; filter a zone's quests by status.
+- Find zones with quests around your level. Browse collapsed continent groups or search all zones; internal and unknown zone labels stay hidden. A single native Status dropdown beside the zone tabs replaces the extra filter-button row.
 - Compact Best zones rows show colored **Available / Total / In your log** counts, XP and gold icons with amounts, and projected level. Hover for the breakdown; press **Load rewards** to check missing client data.
 - A compact **[44~50]** beside each zone shows the lowest/highest quest difficulty in its current plan, including eligible follow-ups. Scaling quests use your level; unknown levels are not invented.
 - Sort by **Quests**, **XP** or **Gold**. Estimates include current-level attainable follow-ups and outstanding quests in your log. Known objective kills contribute XP: concurrent objectives share kills, while sequential chain stages need fresh kills. Unknown quantities/drop rates are not guessed. Current reward rates and solo, unrested normal-mob estimates apply; no exploration/group/bonus XP.
@@ -14,7 +14,7 @@ A lightweight quest-planning addon powered by the **Forever builds of Questie an
 
 ## Download and install
 
-Download **QuestOverlap-1.12.3.zip** from the [latest release](https://github.com/iRCed7/QuestOverlap/releases/latest), then extract the `QuestOverlap` folder into your Forever client's `Interface/AddOns` directory. Enable **QuestOverlap**, **Questie**, and **QuestieDB**, then restart the game or `/reload` after updating.
+Download **QuestOverlap-1.12.4.zip** from the [latest release](https://github.com/iRCed7/QuestOverlap/releases/latest), then extract the `QuestOverlap` folder into your Forever client's `Interface/AddOns` directory. Enable **QuestOverlap**, **Questie**, and **QuestieDB**, then restart the game or `/reload` after updating.
 
 Use the installable release ZIP, rather than GitHub's automatically generated source-code archive.
 
@@ -26,7 +26,7 @@ Click the minimap book icon. Choose a zone, then **Outside pickups**. Left-click
 
 Targets **WoW Forever Interface 16001**, developed against Questie **12.18.0** and QuestieDB **1.1.10**. Quest databases and libraries are supplied by those dependencies and are not bundled here. This is not a generic Classic addon.
 
-The current version passed **562 local automated checks** using the installed Forever database and simulated client state, plus Lua 5.1 syntax validation. Live-client rendering and server reward availability have not been verified by those tests. Missing database/client reward information is displayed explicitly.
+The current version passed **570 local automated checks** using the installed Forever database and simulated client state, plus Lua 5.1 syntax validation. Live-client rendering and server reward availability have not been verified by those tests. Missing database/client reward information is displayed explicitly.
 
 ## Development
 

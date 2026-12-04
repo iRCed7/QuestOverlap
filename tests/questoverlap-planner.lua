@@ -87,6 +87,12 @@ same(P.FindZones('20')[1],20,'area ID selection')
 same(#P.FindZones('Coast'),1,'exact name wins over partial')
 same(#P.FindZones('land'),3,'ambiguous partial names preserved')
 same(#P.FindZones('Does not exist'),0,'unknown zone')
+P.names[900001],P.names[900002],P.names[900003],P.names[900004]='***On Map Dungeon','Unknown Zone','Unkown zones','Area 900004'
+same(#P.FindZones('Dungeon'),1,'internal dungeon labels excluded without hiding real dungeons')
+same(#P.FindZones('unknown'),0,'unknown zone labels excluded')
+same(#P.FindZones('unkown'),0,'misspelled placeholder labels excluded')
+same(#P.FindZones('900004'),0,'numeric search cannot expose unnamed areas')
+P.names[900001],P.names[900002],P.names[900003],P.names[900004]=nil,nil,nil,nil
 local ranked=P.Recommend(30)
 same(P.previous,nil,'recommendations do not build chain graph')
 local high
@@ -451,6 +457,15 @@ realZones.GetParentZoneId=function(_,area) return maps.subZoneToParentZone[area]
 realZones.GetUiMapIdByAreaId=function(_,area) return maps.areaIdToUiMapId[area] end
 realZones.GetAreaIdByUiMapId=function(_,map) return maps.uiMapIdToAreaId[map] end
 realZones.IsDungeonZone=function(area) return realZones.private.dungeons[area]~=nil end
+realZones.GetDungeons=function() return realZones.private.dungeons end
+local localization={}
+local localizationEnv={QuestieLoader={ImportModule=function(_,name)
+    if name=='l10n' then return localization end
+    return {Current=1,Cata=4}
+end}}
+assert(load(fixture.localizationSource,'installed localization','t',localizationEnv))()
+local previousLoader=QuestieLoader
+QuestieLoader=localizationEnv.QuestieLoader
 Q.zoneDB=realZones
 Q.tracker={GetZoneNameByID=function(_,area)
     return ({[16591]='Riverglades',[405]='Desolace',[33]='Stranglethorn Vale'})[area]
@@ -459,6 +474,11 @@ end}
 db.QuestPointers={}
 for id in pairs(fixture.entities.Quest) do if id<1000000 then db.QuestPointers[id]=true end end
 P.records=nil; P.Build()
+QuestieLoader=previousLoader
+same(P.zoneGroups[16591],1,'Forever Riverglades grouped under Eastern Kingdoms')
+same(P.zoneGroups[405],2,'Desolace grouped under Kalimdor')
+same(P.zoneGroups[16842],1,'Forever dungeon inherits its entrance continent')
+same(P.groupNames[8],'Zephras Isle','Forever-exclusive continent retained from provider')
 same(P.Zone(17847),16591,'Forever Twilight Hollow folds into Riverglades')
 same(P.Zone(16723),16591,'Forever Sunnyglade canonical map fallback')
 check(P.names[16591],'Riverglades available for selection')

@@ -2,6 +2,13 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.12.4 — Compact controls and continent picker
+
+- Replace the five status buttons with one native Status dropdown beside the zone tabs. Preserve all filters and saved selection; use two control rows and reclaim 58 pixels for the quest list. Keep long chain titles readable.
+- Open Choose zone with collapsed continent groups, ordered with Eastern Kingdoms and Kalimdor first. Use installed Questie continent lookups and dungeon entrance geography, retaining Forever-specific regions and named areas with unknown geography under Other zones.
+- Hide internal dungeon markers, unknown labels and unnamed Area-number entries. Search all groups without opening them; retain STV and named-zone ID search. Toggle groups and filter cached lists without new planner queries or client reward requests.
+- Validation: 570 automated checks using the installed 6,098-quest Forever database and simulated client state, plus all five Lua 5.1 syntax checks. Live-game visuals remain unverified.
+
 ## 1.12.3 — Compact outside pickups
 
 - Reduce each outside pickup to quest level/name, Chain/Single status, pickup giver/source and zone with known coordinates, and an XP icon/amount. Remove verbose destination paths, detour counts and reward examples from the list; retain full chain details on right-click.

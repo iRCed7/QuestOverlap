@@ -93,10 +93,15 @@ local icons={Register=function(_,name,object,db)
 end}
 LibStub=function(name) return name=='LibDataBroker-1.1' and broker or icons end
 QuestOverlapDB={minimap={minimapPos=130}}
-local P={records={},names={[16591]='Riverglades',[33]='Stranglethorn Vale',[405]='Desolace'}}
+local menuChoices={}
+MenuUtil={CreateContextMenu=function(owner, generator)
+    menuChoices={}
+    generator(owner,{CreateRadio=function(_,text,selected,action) menuChoices[text]={selected=selected,action=action} end})
+end}
+local P={records={},zoneGroups={[16591]=1,[33]=1,[405]=2},groupNames={[1]='Eastern Kingdoms',[2]='Kalimdor',[99]='Other zones'},names={[16591]='Riverglades',[33]='Stranglethorn Vale',[405]='Desolace'}}
 P.LevelText=function(id) return 'Quest level '..P.records[id].level..' | Requires level '..P.records[id].minimum end
 P.Acceptance=function(_,status) return ({available='Available - can accept now',future='Locked - cannot accept: requires level 45',completed='Completed - already turned in',active='Active - already accepted',ready='Ready to turn in - already accepted'})[status] end
-for i=1,500 do P.names[20000+i]='Zone '..string.format('%03d',i) end
+for i=1,500 do P.names[20000+i]='Zone '..string.format('%03d',i); P.zoneGroups[20000+i]=2 end
 function P.FindZones(query)
     local found={}
     for id,name in pairs(P.names) do if name:lower():find(query:lower(),1,true) then found[#found+1]=id end end
@@ -232,7 +237,19 @@ check(pending.command=='zones' and search:IsShown(),'choose button opens searcha
 local savedRecords=P.records
 P.records=nil
 respond({kind='zones',rows=P.FindZones(''),search=''})
-check(rows()[1].zone~=nil,'zone picker works before quest metadata is built')
+check(rows()[1].group==1 and rows()[2].group==2 and not rows()[1].zone,'picker initially shows collapsed continent groups without quest metadata')
+local groupRequests=requests
+click(rows()[1])
+check(rows()[2].zone~=nil and requests==groupRequests,'expanding continent reveals zones without planner query')
+click(rows()[1])
+check(rows()[2].group==2,'continent collapses again')
+click(rows()[2])
+scroll:SetVerticalScroll(scroll.child.height-scroll.height)
+local lastZone=false
+for _,r in ipairs(rows()) do if r:IsShown() and r.zone==20500 then lastZone=true end end
+check(lastZone,'expanded continent exposes its final zone through pooled scrolling')
+scroll:SetVerticalScroll(0)
+click(rows()[2])
 P.records=savedRecords
 check(#rows()<=11,'500-zone selector keeps frame count bounded')
 search:SetText('River'); search.scripts.OnTextChanged(search,true)
@@ -285,8 +302,16 @@ GameTooltip.AddLine=savedAddLine
 check(#pickupHover==10 and pickupHover[10]:find('+115 more',1,true),'source hover is bounded with omitted count')
 -- Filter through the real controls; gather every scrollable row, not just the
 -- initial viewport. No filter click should schedule another planner request.
-local remaining,all,active,available,lockedFilter=control('Not completed'),control('All'),control('Active'),control('Available'),control('Locked')
-check(not remaining:IsShown(),'status filters hidden in outside pickups')
+local filterButton=control('Status: Not completed  v')
+local function selectFilter(text)
+    click(filterButton)
+    assert(menuChoices[text], 'missing filter choice').action()
+end
+local function filterSelected(text)
+    click(filterButton)
+    return menuChoices[text].selected()
+end
+check(not filterButton:IsShown(),'status filters hidden in outside pickups')
 local filtered={kind='zone',zone=16591,name='Riverglades',level=40,rows=inbound.rows,quests={},
     counts={active=1,available=1,future=1,ready=1,completed=1}}
 for id,status in ipairs({'active','available','future','ready','completed'}) do
@@ -305,45 +330,47 @@ local function listed()
 end
 local filterRequests=requests
 local text=listed()
-check(remaining:IsShown() and not remaining.enabled,'not-completed filter selected by default')
+check(filterButton:IsShown() and filterSelected('Not completed'),'not-completed filter selected by default')
+check(filterButton.points[1][3]==zoneQuests.points[1][3] and filterButton.points[1][2]>=310,
+    'status dropdown shares the tab row without covering tabs')
 check(not text:find('Test completed',1,true) and text:find('Test ready',1,true),'default hides turned-in quests but retains ready quests')
-click(all); text=listed()
+selectFilter('All'); text=listed()
 check(text:find('Test completed',1,true),'All restores completed history')
-click(active); text=listed()
+selectFilter('Active'); text=listed()
 check(text:find('Test active',1,true) and text:find('Test ready',1,true),'Active includes active and ready-to-turn-in quests')
 check(not text:find('Test available',1,true) and not text:find('Test future',1,true) and not text:find('Test completed',1,true),'Active excludes other statuses')
-check(scroll:GetHeight()==238,'filter row reserves space above the list')
-click(available); text=listed()
+check(scroll:GetHeight()==296,'status dropdown shares tabs row and gives list more space')
+selectFilter('Available'); text=listed()
 check(text:find('Test available',1,true) and not text:find('Test active',1,true) and not text:find('Test future',1,true),'Available shows only available quests')
-click(lockedFilter); text=listed()
+selectFilter('Locked'); text=listed()
 check(text:find('Test future',1,true) and not text:find('Test available',1,true) and not text:find('Test completed',1,true),'Locked shows only future quests')
 check(requests==filterRequests,'filter changes never trigger a new quest scan')
 check(scroll:GetVerticalScroll()==0,'short filtered result resets to top')
 click(pickups)
-check(not lockedFilter:IsShown() and scroll:GetHeight()==271,'outside pickups hides filters and regains list space')
+check(not filterButton:IsShown() and scroll:GetHeight()==296,'tabs share compact header without moving the list')
 click(zoneQuests)
-check(not lockedFilter.enabled,'tab switch preserves selected filter')
+check(filterSelected('Locked'),'tab switch preserves selected filter')
 click(refresh)
-check(not lockedFilter:IsShown(),'filters hidden during pending refresh')
+check(not filterButton:IsShown(),'filters hidden during pending refresh')
 respond(filtered)
-check(not lockedFilter.enabled and listed():find('Test future',1,true),'refresh preserves filter and renders new data')
+check(filterSelected('Locked') and listed():find('Test future',1,true),'refresh preserves filter and renders new data')
 local noLocked={kind='zone',zone=16591,name='Riverglades',level=40,rows={},
     quests={{id=5,status='completed',destination='zone quest'}},
     counts={active=0,available=0,future=0,ready=0,completed=1}}
 click(refresh); respond(noLocked)
 check(rows()[1].text.text:find('No quests match this filter',1,true),'empty filter distinguished from empty zone')
-click(all)
+selectFilter('All')
 check(rows()[1].text.text:find('Test completed',1,true),'All recovers from empty filtered results')
-click(remaining)
+selectFilter('Not completed')
 local reopenRequests=requests
 local reopenScroll=scroll:GetVerticalScroll()
 click(panel.CloseButton); click(launcher)
 check(not pending and requests==reopenRequests and scroll:GetVerticalScroll()==reopenScroll,'reopening preserves cached page and scroll position')
-check(not remaining.enabled and not listed():find('Test completed',1,true),'filter retained after closing and reopening')
+check(filterSelected('Not completed') and not listed():find('Test completed',1,true),'filter retained after closing and reopening')
 click(best); respond(recommendations)
-check(not remaining:IsShown(),'filters do not affect recommendations')
+check(not filterButton:IsShown(),'filters do not affect recommendations')
 click(rows()[1]); respond(filtered)
-check(not remaining.enabled,'filter retained when choosing another zone')
+check(filterSelected('Not completed'),'filter retained when choosing another zone')
 -- Level changes invalidate once; hidden windows remain idle until next opened.
 local beforeLevel=invalidations
 events.scripts.OnEvent(events,'PLAYER_LEVEL_UP',41)
@@ -425,7 +452,7 @@ respond(filtered)
 
 -- Live updates coalesce event bursts, preserve scroll/filter and stop while
 -- hidden or in combat. No polling remains after the finite refresh.
-click(zoneQuests); click(all)
+click(zoneQuests); selectFilter('All')
 scroll:SetVerticalScroll(80)
 local liveRequests,oldDirty=requests,dirty
 events.scripts.OnEvent(events,'QUEST_ACCEPTED',123)
@@ -434,13 +461,13 @@ check(requests==liveRequests and dirty==oldDirty,'notifications alone do not inv
 check(#timers==1 and timers[1].delay>=1,'event burst coalesced while Forever turn-in state settles')
 timers[1].callback()
 check(pending and requests==liveRequests+1,'one visible status request per event burst')
-check(rows()[1]:IsShown() and all:IsShown() and refresh.enabled,'background status refresh leaves list and controls usable')
+check(rows()[1]:IsShown() and filterButton:IsShown() and refresh.enabled,'background status refresh leaves list and controls usable')
 local running=pending
 events.scripts.OnEvent(events,'QUEST_LOG_UPDATE')
 timers[#timers].callback()
 check(pending==running and requests==liveRequests+1,'settlement during a running query does not cancel its database build')
 respond(filtered)
-check(scroll:GetVerticalScroll()==80 and not all.enabled,'live refresh preserves scroll and filter')
+check(scroll:GetVerticalScroll()==80 and filterSelected('All'),'live refresh preserves scroll and filter')
 events.scripts.OnEvent(events,'QUEST_REMOVED',123)
 local cancelledTimer=timers[#timers]
 click(panel.CloseButton)
@@ -585,7 +612,7 @@ if pending then respond(filtered) end
 
 -- Simulate a fresh login by reloading the UI with only saved preferences.
 -- No quest result is serialized; restoration always requests current state.
-click(zoneQuests); click(available)
+click(zoneQuests); selectFilter('Available')
 panel.centerX,panel.centerY=1100,600
 local drag
 for _,f in ipairs(frames) do if f.parent==panel and f.scripts.OnDragStop then drag=f end end
@@ -604,7 +631,8 @@ panel=named.QuestOverlapPanel
 check(pending.command=='zone' and pending.argument=='16591','fresh login restores zone and requests fresh statuses')
 check(panel.points[1][4]==140 and panel.points[1][5]==60,'fresh login restores panel position')
 respond(filtered)
-check(not control('Available').enabled,'fresh login restores status filter')
+filterButton=control('Status: Available  v')
+check(filterSelected('Available'),'fresh login restores status filter')
 check(QuestOverlapCharDB.bestSort=='xp','fresh login retains the selected Best zones sort')
 for _,f in ipairs(frames) do
     if f.parent==panel and f.kind=='ScrollFrame' then scroll=f end

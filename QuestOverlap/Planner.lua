@@ -32,6 +32,14 @@ local function sortedKeys(set)
     return list
 end
 
+local function pickerName(name)
+    if type(name) ~= "string" then return false end
+    local text = name:lower():match("^%s*(.-)%s*$")
+    return text ~= "" and not text:match("^%*") and not text:match("^unknown")
+        and not text:match("^unkown") and not text:match("^area %d+$")
+        and not text:find("on map dungeon", 1, true)
+end
+
 -- The picker does not need quest names, requirements or chain metadata.
 function P.BuildZones(tick)
     if P.names and P.namesDB == Q.zoneDB then return end
@@ -54,7 +62,31 @@ function P.BuildZones(tick)
         names[area] = Q.Call(Q.tracker.GetZoneNameByID, Q.tracker, area) or ("Area " .. area)
         tick()
     end
+    -- Questie's Forever lookup includes new continents/zones. Do not copy a
+    -- Classic continent list or infer geography from the player's location.
+    local localization = QuestieLoader and Q.Call(QuestieLoader.ImportModule, QuestieLoader, "l10n")
+    local groups, groupNames = {}, {}
+    for category = 1, 8 do
+        local title = localization and localization.continentLookup and localization.continentLookup[category]
+        local entries = localization and localization.zoneCategoryLookup and localization.zoneCategoryLookup[category]
+        if title and entries then
+            groupNames[category] = title
+            for area in pairs(entries) do
+                local zone = P.Zone(area)
+                if zone and names[zone] and not groups[zone] then groups[zone] = category end
+                tick()
+            end
+        end
+    end
+    local dungeons = Q.Call(Q.zoneDB.GetDungeons, Q.zoneDB) or {}
+    for area, dungeon in pairs(dungeons) do
+        local zone, parent = P.Zone(area), P.Zone(dungeon[3])
+        if zone and parent and groups[parent] then groups[zone] = groups[parent] end
+        tick()
+    end
+    groupNames[99] = "Other zones"
     P.names, P.namesDB, P.questZones = names, Q.zoneDB, questZones
+    P.zoneGroups, P.groupNames = groups, groupNames
 end
 
 -- Reusable metadata only; no mutation of Questie's Journey indexes.
@@ -157,15 +189,17 @@ end
 function P.FindZones(query)
     query = query:lower():match("^%s*(.-)%s*$")
     local id = tonumber(query)
-    if id and P.names[id] then return {id} end
+    if id and pickerName(P.names[id]) then return {id} end
     if query == "stv" and Q.zoneDB.zoneIDs.STRANGLETHORN_VALE then
         id = P.Zone(Q.zoneDB.zoneIDs.STRANGLETHORN_VALE)
         if P.names[id] then return {id} end
     end
     local exact, partial = {}, {}
     for area, name in pairs(P.names) do
-        if name:lower() == query then exact[#exact + 1] = area
-        elseif name:lower():find(query, 1, true) then partial[#partial + 1] = area end
+        if pickerName(name) then
+            if name:lower() == query then exact[#exact + 1] = area
+            elseif name:lower():find(query, 1, true) then partial[#partial + 1] = area end
+        end
     end
     local result = #exact > 0 and exact or partial
     table.sort(result, function(a,b) return P.names[a] == P.names[b] and a < b or P.names[a] < P.names[b] end)
