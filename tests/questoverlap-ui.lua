@@ -20,11 +20,12 @@ function methods:GetStringHeight()
     local text=(self.text or ''):gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r',''):gsub('||','|')
     local height=0
     for line in (text..'\n'):gmatch('(.-)\n') do
-        height=height+math.max(1,math.ceil(#line*7/(self.width or 500)))*(14+(self.spacing or 0))
+        height=height+(self.wordWrap==false and 1 or math.max(1,math.ceil(#line*7/(self.width or 500))))*(14+(self.spacing or 0))
     end
     return height
 end
 function methods:SetSpacing(spacing) self.spacing=spacing end
+function methods:SetWordWrap(value) self.wordWrap=value end
 function methods:SetJustifyH() end
 function methods:SetJustifyV() end
 function methods:SetHighlightTexture() end
@@ -661,8 +662,8 @@ check(search:GetText()=='River','fresh login restores search text')
 respond({kind='zones',rows=P.FindZones(''),search=''})
 for _,f in ipairs(frames) do if f.parent==panel and f.kind=='ScrollFrame' then scroll=f end end
 local function guideData(state)
-    local data={kind='guide',route='pickup',faction='Horde',level=55,completed=0,xp=100,xpKnown=1,remaining=2,nextStep=1,rows={}}
-    for i=1,2 do data.rows[i]={id=4902+i,name=i==1 and "Warlord's Command" or 'Kibler quest',status=i==1 and state or 'future',
+    local data={kind='guide',route='pickup',faction='Horde',level=55,completed=0,xp=100,xpKnown=1,remaining=8,nextStep=1,rows={}}
+    for i=1,8 do data.rows[i]={id=4902+i,name=i==1 and "Warlord's Command" or 'Kibler quest',status=i==1 and state or 'future',
         level=60,minimum=55,xp=i==1 and 100 or nil,pickupText='Kargath giver',turninText='Kargath turn-in',note='Dungeon directions',
         stop=1,stopText='Pick up: Kargath giver',locations={{label='Pickup',map=1,area=3,x=5,y=47,purpose='Pickup'}},
         turnins={{label='Turn-in',map=1,area=3,x=6,y=48,purpose='Turn in'}}} end
@@ -675,29 +676,70 @@ respond(guideData('available'))
 check(rewardStarts==beforeGuideRewards and not rewardWatch,'guide never starts reward requests')
 local guideText=listed()
 check(guideText:find('Stop 1',1,true) and guideText:find('Pick up: Kargath giver',1,true),'pickup stops and directions displayed')
-check(guideText:find('Turn in: Kargath turn-in',1,true) and guideText:find('XP: ?',1,true),'turn-ins and unknown XP displayed')
+check(guideText:find('XP_Icon:14|t |cffbb88ff?',1,true),'unknown XP displayed beside reused XP icon')
+check(not guideText:find('Dungeon directions',1,true) and not guideText:find('pin:',1,true),'long directions and coordinates removed from main list')
 check(control('Next step'):IsShown() and not control('Zone quests'):IsShown(),'guide uses its own controls')
 check(control('Clear map pin').points[1][2]==420,'guide map control avoids route and next buttons')
 click(control('Next step')); check(scroll:GetVerticalScroll()>0,'next step jumps past overview')
 local guideRow
 for _,row in ipairs(rows()) do if row:IsShown() and row.guide and row.guide.id==4903 then guideRow=row; break end end
 check(guideRow~=nil,'next step is visible')
+check(guideRow.text.text:find('AvailableQuestIcon',1,true) and guideRow.text.text:find('[60]',1,true),'available quest icon and quest level visible')
+check(guideRow.text.wordWrap==false and select(2,guideRow.text.text:gsub('\n',''))==1 and guideRow.height==52,'guide quest has exactly two unwrapped lines')
+local guideHover,guideAddLine={},GameTooltip.AddLine
+GameTooltip.AddLine=function(_,line) guideHover[#guideHover+1]=line end
+guideRow.scripts.OnEnter(guideRow)
+GameTooltip.AddLine=guideAddLine
+local guideDetails=table.concat(guideHover,'\n')
+check(guideDetails:find("Warlord's Command [4903]",1,true) and guideDetails:find('Requires level 55',1,true),'hover retains name, ID and minimum level')
+check(guideDetails:find('Dungeon directions',1,true) and guideDetails:find('Turn in: Kargath turn-in',1,true),'hover retains route instructions and both handoffs')
+check(guideDetails:find('Pickup pin: Pickup (5.0, 47.0)',1,true) and guideDetails:find('Turn-in pin: Turn-in (6.0, 48.0)',1,true),'hover retains both map positions')
+for _,line in ipairs(guideHover) do check(type(line)=='string' and line~='0','hover has no stray string-substitution count') end
 mapFails=false; shownLocation=nil
+local guideScroll,guideRequests=scroll:GetVerticalScroll(),requests
 guideRow.scripts.OnClick(guideRow,'RightButton')
-check(shownLocation.purpose=='Turn in' and not panel:IsShown(),'right-click opens turn-in map and hides panel')
-Q.ToggleUI(); check(panel:IsShown() and not pending,'map return preserves cached guide')
-local guideRequests=requests
+check(shownLocation.purpose=='Turn in' and panel:IsShown(),'right-click opens turn-in map and keeps guide open')
+guideRow.scripts.OnClick(guideRow,'LeftButton')
+check(shownLocation.purpose=='Pickup' and panel:IsShown(),'left-click opens pickup map and keeps guide open')
+check(scroll:GetVerticalScroll()==guideScroll and requests==guideRequests and not pending,'map clicks preserve scroll and cached guide without a query')
+mapFails=true; guideRow.scripts.OnClick(guideRow,'LeftButton')
+check(panel:IsShown() and scroll:GetVerticalScroll()==guideScroll,'map failure keeps guide and position intact')
+mapFails=false
+scroll:SetVerticalScroll(0)
+check(rows()[1].mouse and rows()[1].tip and rows()[1].text.wordWrap==false,'compact route overview accepts hover without a click action')
+check(rows()[1].tip[1]:find('Availability is predicted',1,true),'route overview preserves availability and XP notes on hover')
 events.scripts.OnEvent(events,'QUEST_ACCEPTED',4903)
 timers[#timers].callback(); check(pending and pending.command=='onyxia','acceptance schedules guide refresh')
 respond(guideData('active'))
-check(listed():find('[Picked up] Active',1,true),'accepted guide quest visibly marked')
+check(listed():find('In your log',1,true),'accepted guide quest visibly marked')
+check(listed():find('Turn in: Kargath turn-in',1,true),'accepted quest shows its hand-in destination')
 events.scripts.OnEvent(events,'QUEST_TURNED_IN',4903)
 timers[#timers].callback(); respond(guideData('completed'))
-check(listed():find('[Done] Completed',1,true),'completed guide quest visibly marked')
+check(listed():find('Completed',1,true) and listed():find('ReadyCheck-Ready',1,true),'completed guide quest visibly marked with check icon')
 click(control('Route: Pickup route  v'))
 check(menuChoices['Pickup route'].selected() and menuChoices['LBRS extras'],'Horde route dropdown includes extras and current selection')
 menuChoices['Attunement'].action(); local full=guideData('ready'); full.route='attunement'; respond(full)
-check(listed():find('[Picked up] Ready to turn in',1,true),'ready state distinguished from merely accepted')
+check(listed():find('Ready to turn in',1,true),'ready state distinguished from merely accepted')
+click(control('Refresh'))
+local longGuide=guideData('unknown'); longGuide.route='attunement'
+longGuide.rows[1].name=string.rep('Long name ',40)..'\nsecond name line'
+longGuide.rows[1].pickupText=string.rep('Long giver ',40)..'\nsecond location line'
+longGuide.rows[1].note=string.rep('Long instructions\n',40)
+longGuide.rows[1].locations={}
+longGuide.rows[1].reason='Missing history'; longGuide.rows[1].optional=true
+respond(longGuide); click(control('Next step'))
+for _,row in ipairs(rows()) do if row:IsShown() and row.guide and row.guide.id==4903 then guideRow=row; break end end
+check(select(2,guideRow.text.text:gsub('\n',''))==1 and guideRow.height==52,'long names and multiline locations cannot expand compact quest rows')
+check(guideRow.text.text:find('Check status',1,true),'unknown status remains distinct')
+guideDetails=table.concat(guideRow.tip,'\n')
+check(guideDetails:find(longGuide.rows[1].name,1,true) and guideDetails:find(longGuide.rows[1].note,1,true),'hover keeps full long name and multiline instructions')
+check(guideDetails:find('Missing history',1,true) and guideDetails:find('Optional LBRS extra',1,true),'hover retains eligibility and optional-quest information')
+check(guideDetails:find('Pickup pin: coordinates unavailable',1,true),'unknown map location explained on hover')
+shownLocation=nil; click(guideRow)
+check(panel:IsShown() and shownLocation==nil,'missing pickup coordinates keep guide open without a map call')
+click(control('Best zones')); if pending then respond(estimate) end
+for _,row in ipairs(rows()) do if row:IsShown() then check(row.text.wordWrap==true,'recycled rows restore wrapping outside guide') end end
+Q.OpenOnyxia('attunement'); if pending then respond(full) end
 click(control('Route: Attunement  v')); menuChoices['Winterfall'].action()
 local winter=guideData('available'); winter.route='winterfall'; respond(winter)
 events.scripts.OnEvent(events,'PLAYER_LOGOUT')

@@ -11,7 +11,8 @@ local function stopRewards()
     R.Stop()
     if U and U.loadGold then U.loadGold:SetEnabled(true); U.loadGold:SetText("Load rewards") end
 end
-local function plain(value) return tostring(value or ""):gsub("|", "||") end
+local function plain(value) return (tostring(value or ""):gsub("|", "||")) end
+local function singleLine(value) return (plain(value):gsub("[\r\n]+", " ")) end
 local statusColors = {active = "ff33ff33", ready = "ff33ff33", available = "ffffff00", future = "ffaaaaaa", completed = "ff888888", unknown = "ffaaaaaa"}
 local filterOptions = {{"remaining", "Not completed"}, {"all", "All"},
     {"active", "Active"}, {"available", "Available"}, {"future", "Locked"}}
@@ -110,7 +111,7 @@ local function renderVisible()
                 row.text:SetSpacing(3)
                 row:SetScript("OnClick", function(self, mouseButton)
                     if self.guide then
-                        showPickup({id = self.guide.id, locations = mouseButton == "RightButton" and self.guide.turnins or self.guide.locations})
+                        showPickup({id = self.guide.id, locations = mouseButton == "RightButton" and self.guide.turnins or self.guide.locations}, true)
                     elseif mouseButton == "RightButton" and self.chain then showChain(self.chain)
                     elseif self.rewardID then R.Retry(self.rewardID)
                     elseif self.group then
@@ -135,10 +136,11 @@ local function renderVisible()
             row.chain, row.rewardID = item.chain, item.rewardID
             row.guide = item.guide
             row.tip = item.tip
-            row:EnableMouse(item.guide ~= nil or item.group ~= nil or item.zone ~= nil or item.pickup ~= nil or item.chain ~= nil or item.rewardID ~= nil)
+            row:EnableMouse(item.tip ~= nil or item.guide ~= nil or item.group ~= nil or item.zone ~= nil or item.pickup ~= nil or item.chain ~= nil or item.rewardID ~= nil)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", U.content, "TOPLEFT", 0, -item.offset)
             row:SetHeight(item.height)
+            row.text:SetWordWrap(not item.compact)
             row.text:SetText(item.text)
             row:Show()
         end
@@ -154,6 +156,7 @@ end
 local function showItems(items)
     local offset = 0
     for _, item in ipairs(items) do
+        U.measure:SetWordWrap(not item.compact)
         U.measure:SetText(item.text)
         item.height = math.max(38, math.ceil(U.measure:GetStringHeight()) + 18)
         item.offset = offset
@@ -254,29 +257,43 @@ local function showResult(data)
                 or "\nPlan for BRD hand-ins and a return visit, the Stormwind event, then UBRS. All six True Masters handoffs are listed separately.")
         end
         summary = summary .. "\nXP uses current-level cached estimates, without bonuses or dungeon kill XP. Availability is predicted; confirm at the giver."
-        items[#items + 1] = {text = plain(summary)}
+        local overview = summary:match("[^\n]+") or "Onyxia guide"
+        items[#items + 1] = {compact = true, text = singleLine(overview)
+            .. "\n|TInterface\\Icons\\XP_Icon:14|t |cffbb88ff"
+            .. (data.xpKnown > 0 and ("~" .. data.xp) or data.remaining == 0 and "0" or "?")
+            .. "|r remaining  |  " .. data.xpKnown .. "/" .. data.remaining .. " known  |  Hover for route notes",
+            tip = {plain(summary)}}
         local labels = {completed = "[Done] Completed", ready = "[Picked up] Ready to turn in", active = "[Picked up] Active - in your log",
             available = "Available - confirm at giver", future = "Locked", unknown = "Status unavailable - check quest log/giver"}
+        local shortLabels = {completed = "Completed", ready = "Ready to turn in", active = "In your log",
+            available = "Available", future = "Locked", unknown = "Check status"}
         local lastStop
         for index, row in ipairs(data.rows) do
             if row.stop and row.stop ~= lastStop then
                 items[#items + 1] = {text = "|cffffcc00Stop " .. row.stop .. " - " .. plain(row.stopText) .. "|r"}
                 lastStop = row.stop
             end
-            local lines = {"|c" .. statusColors[row.status] .. index .. ". " .. plain(row.name) .. "|r  [" .. row.id .. "]",
+            local tip = {plain(row.name) .. " [" .. row.id .. "]",
                 labels[row.status] .. (row.reason and row.reason ~= "" and (" - " .. plain(row.reason)) or ""),
                 "Quest level " .. (row.level or "?") .. " | Requires level " .. (row.minimum or "?") .. " | XP: " .. (row.xp ~= nil and ("~" .. row.xp) or "?"),
                 "Pick up: " .. plain(row.pickupText), "Turn in: " .. plain(row.turninText), plain(row.note)}
-            if row.optional then lines[#lines + 1] = "Optional LBRS extra" end
-            local tip = {"Left-click: pickup map. Right-click: turn-in map.", "Pins show a known location, not a live NPC position."}
+            if row.optional then tip[#tip + 1] = "Optional LBRS extra" end
             for _, pair in ipairs({{"Pickup", row.locations}, {"Turn-in", row.turnins}}) do
                 local location = pair[2][1]
-                lines[#lines + 1] = location and (pair[1] .. " pin: " .. plain(location.label) .. string.format(" (%.1f, %.1f)", location.x, location.y))
+                tip[#tip + 1] = location and (pair[1] .. " pin: " .. plain(location.label) .. string.format(" (%.1f, %.1f)", location.x, location.y))
                     or (pair[1] .. " pin: coordinates unavailable")
             end
-            items[#items + 1] = {key = "guide:" .. row.id, text = table.concat(lines, "\n"), guide = row, tip = tip}
+            tip[#tip + 1] = "Left-click: pickup map. Right-click: turn-in map. The guide stays open."
+            tip[#tip + 1] = "Pins show a known location, not a live NPC position."
+            local icon = row.status == "completed" and "Interface\\RaidFrame\\ReadyCheck-Ready"
+                or row.status == "available" and "Interface\\GossipFrame\\AvailableQuestIcon" or "Interface\\Icons\\INV_Misc_Book_09"
+            local handIn = row.status == "ready" or row.status == "active" or row.status == "completed"
+            local text = "|T" .. icon .. ":14|t |c" .. statusColors[row.status] .. index .. ". [" .. (row.level or "?") .. "] " .. singleLine(row.name) .. "|r"
+                .. "\n|TInterface\\Icons\\XP_Icon:14|t |cffbb88ff" .. (row.xp ~= nil and ("~" .. row.xp) or "?") .. "|r  |  |c" .. statusColors[row.status]
+                .. shortLabels[row.status] .. "|r  |  " .. (handIn and "Turn in: " or "Pick up: ") .. singleLine(handIn and row.turninText or row.pickupText)
+            items[#items + 1] = {key = "guide:" .. row.id, compact = true, text = text, guide = row, tip = tip}
         end
-        U.status:SetText("Left-click: pickup map. Right-click: turn-in map. Next step jumps to current work.")
+        U.status:SetText("Hover: directions. Left-click: pickup map. Right-click: turn-in map.")
     elseif data.kind == "chain" then
         U.heading:SetText("Chain & rewards: " .. questName(data.id))
         U.description:SetText("Potential follow-ups, including branches. Extra prerequisites may apply. Click a step to retry missing client rewards.")
@@ -502,9 +519,9 @@ showChain = function(id)
     request("chain", tostring(id))
 end
 
-showPickup = function(row)
+showPickup = function(row, keepOpen)
     if not row.locations or #row.locations == 0 then
-        U.status:SetText("No known coordinates for this handoff. Follow the written directions in the guide."); return
+        U.status:SetText("No known coordinates for this handoff. Hover the quest for directions."); return
     end
     local key = row.locations[1].purpose and (row.id .. ":" .. row.locations[1].purpose) or row.id
     local index = (U.mapSelection[key] or 0) % #row.locations + 1
@@ -512,7 +529,9 @@ showPickup = function(row)
     if ok then
         U.mapSelection[key] = index
         U.clearPin:SetEnabled(true)
-        U.frame:Hide() -- Reopening preserves this page and its scroll position.
+        GameTooltip:Hide()
+        if keepOpen then U.frame:Show()
+        else U.frame:Hide() end -- Outside pickups retain their map/reopen behavior.
     else U.status:SetText(plain(err)) end
 end
 

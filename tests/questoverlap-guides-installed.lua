@@ -22,7 +22,11 @@ local h=Q.Planner.Query('onyxia','attunement',55)
 same(Q.Planner.records,nil,'cold guide query does not build all-zone indexes')
 Q.Planner.records=records
 same(#h.rows,15,'installed Horde route includes Forever introduction')
-same(h.rows[2].status,'available','installed Warlord command available at 55')
+same(h.rows[1].status,'available','installed Blood and Thunder introduction available at 55')
+local needsIntro=Q.db.QueryQuestSingle(4903,'availableStartingWith')==98325
+same(h.rows[2].status,needsIntro and 'future' or 'available','Warlord command respects installed introduction requirement')
+T.on[98325]=true
+same(G.Query(55,'attunement').rows[2].status,'available','Warlord command available after accepting introduction')
 same(h.rows[2].locations[1].id,9077,'Goretooth pickup pin uses installed NPC')
 same(h.rows[2].locations[1].area,3,'Goretooth pickup in Badlands')
 same(h.rows[13].status,'future','Axtroz locked before skull prerequisites')

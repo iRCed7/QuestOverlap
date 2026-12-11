@@ -2,6 +2,15 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.14.1 — Compact Onyxia guide and keep it open for map clicks
+
+- Limit each quest to two lines across Pickup route, Attunement, LBRS extras and Winterfall. Reuse quest/book/check icons and the purple XP icon, with level, name, short status and the relevant giver visible. Long text does not wrap; full text remains on hover.
+- Move IDs, minimum levels, prerequisites, both handoffs, directions, optional notes and coordinates into each quest's tooltip. Compact the route overview while keeping all travel and XP notes on hover.
+- Keep the guide open and preserve scroll position when clicking pickup or turn-in pins. No extra planner or reward requests occur. Missing coordinates and map failures retain the guide; outside-pickup map/reopen behavior is unchanged.
+- Remove the stray zero caused by a string-substitution return value. Restore wrapping when pooled rows are reused in other views.
+- Update eligibility calls for the changed Questie 12.19.1 signature, preserving prerequisite/level locks without collecting all requirements. Refresh integration extraction for the current next-quest helper and introduction requirement; verify the prior 12.18.0 fixture too.
+- Validation: 781 automated checks against 6,111 installed Forever quests and simulated client state; six Lua 5.1 syntax checks. Live-game rendering and map behavior remain unverified.
+
 ## 1.14.0 — Separate ordinary quest objectives from farming and loot turn-ins
 
 - Split mob tooltips into one-time objectives, repeatable quests, and other loot/item turn-ins. The main yellow count includes distinct available quests with direct kill/shared-credit objectives or matching quest-specific items. Repeatable and incidental loot matches have separate muted counts; repeatable-only/loot-only mobs explicitly show zero one-time objectives.

@@ -209,7 +209,9 @@ function Q.Status(id)
     if onQuest ~= false then return nil end
     local level = Q.Call(UnitLevel, "player")
     if type(level) ~= "number" or excluded(id, level) then return nil end
-    local _, _, reason = Q.Call(Q.db.IsDoableVerbose, id, false, true, true)
+    -- 12.19 removed the unused debugPrint parameter. Request text in both
+    -- signatures, without asking newer Questie to build every requirement.
+    local _, _, reason = Q.Call(Q.db.IsDoableVerbose, id, true, true, false)
     local states = Q.db.DoableStates
     if reason == states.AVAILABLE or reason == states.PARENT_ACTIVE then
         return "available"

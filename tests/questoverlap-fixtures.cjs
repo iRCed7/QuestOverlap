@@ -68,6 +68,14 @@ for (const name of ['GetQuest','IsDoableVerbose','IsPreQuestSingleFulfilled','Is
     if (start < 0 || end < start) throw Error('Function not found: '+name);
     functions[name] = source.slice(start,end);
 }
+// Newer Forever Questie resolves faction/class alternatives through this
+// helper. Keep its real implementation and local dependency in one chunk.
+if (source.includes('function QuestieDB.GetNextQuestInChain(')) {
+    const helper = source.match(/^local function _IsForPlayersRaceAndClass\([\s\S]*?\nend/m);
+    const next = source.match(/^function QuestieDB.GetNextQuestInChain\([\s\S]*?\nend/m);
+    if (!helper || !next) throw Error('Next-quest helper not found');
+    functions.GetNextQuestInChain = helper[0] + '\n' + next[0];
+}
 const metaSources = {};
 for (const entity of ['Quest','Npc','Item','Object']) metaSources[entity] = fs.readFileSync(path.join(dbRoot,'src/meta/'+entity.toLowerCase()+'Meta.lua'),'utf8');
 const states = source.match(/QuestieDB.DoableStates = \{[\s\S]*?\n\}/)[0];

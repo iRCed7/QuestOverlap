@@ -30,7 +30,7 @@ C_QuestLog = {
     GetQuestObjectives = function(id) return native[id] end,
 }
 Questie = {IsForever=true, Debug=function() end, db={char={complete=completed,hidden={}}, global={unavailableQuestsDeterminedByTalking={test={}}}}}
-local db = {activeChildQuests={}, raceKeys={ALL_ALLIANCE=1,ALL_HORDE=2}}
+local db = {activeChildQuests={}, autoBlacklist={}, raceKeys={ALL_ALLIANCE=1,ALL_HORDE=2}}
 local keys = {}
 for entity,source in pairs(fixture.metaSources) do keys[entity] = assert(load(source))().keys end
 local function get(entity, id, field)
@@ -59,7 +59,7 @@ local player = {
     HasRequiredRace=function(mask) return not mask or mask == 0 or mask % (race * 2) >= race end,
     HasRequiredClass=function(mask) return not mask or mask == 0 or mask % (class * 2) >= class end,
 }
-local corrections, blacklist = {hiddenQuests={}}, {HIDE_ON_MAP=99,AQWarEffortQuests={},InvasionQuests={}}
+local corrections, blacklist = {hiddenQuests={}}, {HIDE_ON_MAP=99,AQWarEffortQuests={},InvasionQuests={},WotlkInvasionQuests={}}
 local tracker = {GetZoneNameByID=function(_,id) return 'Area ' .. id end}
 local activeQuests = {GetAll=function() return on end, Get=function(id) return on[id] end}
 local env = setmetatable({QuestieDB=db, QuestiePlayer=player, QuestieCorrections=corrections,
@@ -67,7 +67,7 @@ local env = setmetatable({QuestieDB=db, QuestiePlayer=player, QuestieCorrections
     ActiveQuests=activeQuests, tinsert=table.insert, serverName='test',
     checkRace=setmetatable({}, {__index=function(_,mask) return player.HasRequiredRace(mask) end}),
     checkClass=setmetatable({}, {__index=function(_,mask) return player.HasRequiredClass(mask) end}),
-    l10n=function(s) return s end, Expansions={Current=1,Era=1,Tbc=2}, ContentPhases={IsInvasionActive={[1]=false}},
+    l10n=function(s) return s end, Expansions={Current=1,Era=1,Tbc=2}, ContentPhases={IsInvasionActive={[1]=false},IsInvasionActiveForCurrentFlavor=function() return false end},
     QuestieEvent={IsEventQuest=function() return false end},
     QuestieProfessions={HasProfessionAndSkillLevel=function() return false,false end, HasProfessionAndRankLevel=function() return false,false,false end, HasSpecialization=function() return false end},
     QuestieReputation={HasFactionAndReputationLevel=function() return true,true,true,true end},
