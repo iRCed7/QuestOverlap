@@ -343,4 +343,6 @@ assert(loadfile('tests/questoverlap-planner.lua'))({Q=Q,fixture=fixture,db=db,en
     check=check,same=same,keys=keys,completed=completed,on=on,ready=ready,
     setLevel=function(value) level=value end, setRace=function(value) race=value end,
     setCombat=function(value) combat=value end})
+assert(loadfile('tests/questoverlap-guides-installed.lua'))({Q=Q,check=check,same=same,on=on,ready=ready,completed=completed,
+    setLevel=function(value) level=value end,setRace=function(value) race=value end})
 print('QuestOverlap: '..count..' checks passed; '..total..' installed Forever quests indexed.')

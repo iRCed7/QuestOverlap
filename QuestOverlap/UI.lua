@@ -12,7 +12,7 @@ local function stopRewards()
     if U and U.loadGold then U.loadGold:SetEnabled(true); U.loadGold:SetText("Load rewards") end
 end
 local function plain(value) return tostring(value or ""):gsub("|", "||") end
-local statusColors = {active = "ff33ff33", ready = "ff33ff33", available = "ffffff00", future = "ffaaaaaa", completed = "ff888888"}
+local statusColors = {active = "ff33ff33", ready = "ff33ff33", available = "ffffff00", future = "ffaaaaaa", completed = "ff888888", unknown = "ffaaaaaa"}
 local filterOptions = {{"remaining", "Not completed"}, {"all", "All"},
     {"active", "Active"}, {"available", "Available"}, {"future", "Locked"}}
 
@@ -109,7 +109,9 @@ local function renderVisible()
                 row.text = label(row, "", 6, -6, CONTENT_WIDTH - 12)
                 row.text:SetSpacing(3)
                 row:SetScript("OnClick", function(self, mouseButton)
-                    if mouseButton == "RightButton" and self.chain then showChain(self.chain)
+                    if self.guide then
+                        showPickup({id = self.guide.id, locations = mouseButton == "RightButton" and self.guide.turnins or self.guide.locations})
+                    elseif mouseButton == "RightButton" and self.chain then showChain(self.chain)
                     elseif self.rewardID then R.Retry(self.rewardID)
                     elseif self.group then
                         U.expandedGroups[self.group] = not U.expandedGroups[self.group]
@@ -131,8 +133,9 @@ local function renderVisible()
             row.group = item.group
             row.pickup = item.pickup
             row.chain, row.rewardID = item.chain, item.rewardID
+            row.guide = item.guide
             row.tip = item.tip
-            row:EnableMouse(item.group ~= nil or item.zone ~= nil or item.pickup ~= nil or item.chain ~= nil or item.rewardID ~= nil)
+            row:EnableMouse(item.guide ~= nil or item.group ~= nil or item.zone ~= nil or item.pickup ~= nil or item.chain ~= nil or item.rewardID ~= nil)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", U.content, "TOPLEFT", 0, -item.offset)
             row:SetHeight(item.height)
@@ -144,6 +147,7 @@ local function renderVisible()
         U.rows[i]:Hide(); U.rows[i].zone = nil; U.rows[i].pickup = nil
         U.rows[i].group = nil
         U.rows[i].chain, U.rows[i].rewardID = nil, nil
+        U.rows[i].guide = nil
     end
 end
 
@@ -182,7 +186,11 @@ local function showResult(data)
     saveView()
     U.zoneQuests:SetShown(data.kind == "zone")
     U.pickups:SetShown(data.kind == "zone")
-    U.clearPin:SetShown(data.kind == "zone" and U.zoneMode == "pickups")
+    U.clearPin:SetShown(data.kind == "guide" or data.kind == "zone" and U.zoneMode == "pickups")
+    U.clearPin:ClearAllPoints()
+    U.clearPin:SetPoint("TOPLEFT", data.kind == "guide" and 420 or 310, -70)
+    U.guideMenu:SetShown(data.kind == "guide")
+    U.nextStep:SetShown(data.kind == "guide")
     U.back:SetShown(data.kind == "chain")
     U.loadGold:SetShown(data.kind == "next")
     for mode, control in pairs(U.sortButtons) do
@@ -225,6 +233,50 @@ local function showResult(data)
         end
         U.status:SetText("Hover a zone for the breakdown. Click to see its quests.")
         if #items == 0 then items[1] = {text = "No eligible zone quests within three levels of your character."} end
+    elseif data.kind == "guide" then
+        local routeNames = {pickup = "Pickup route", attunement = "Attunement", lbrs = "LBRS extras", winterfall = "Winterfall"}
+        U.guideMenu:SetText("Route: " .. (routeNames[data.route] or "Attunement") .. "  v")
+        U.nextStep:SetEnabled(data.nextStep ~= nil)
+        U.heading:SetText("Onyxia guide - " .. (data.faction or "loading"))
+        U.description:SetText(data.route == "pickup" and "Available pickups and active work, grouped into stops. Status updates automatically."
+            or data.completed .. "/" .. #data.rows .. " steps recorded complete. Full pickup and turn-in path below.")
+        local summary = data.message or (data.finished and "Attunement quest complete. Check that your Drakefire Amulet is in your bags."
+            or data.nextStep and ("Next: step " .. data.nextStep .. " - " .. data.rows[data.nextStep].name)
+            or "All steps in this route are recorded complete.")
+        summary = summary .. "\nRemaining quest XP estimate: " .. (data.xpKnown > 0 and ("~" .. data.xp) or data.remaining == 0 and "0" or "?")
+            .. " (" .. data.xpKnown .. "/" .. data.remaining .. (data.route == "pickup" and " known)." or " known; includes locked steps).")
+        if data.route == "lbrs" then
+            summary = summary .. "\nOptional Horde quest bundle: Kargath -> Flame Crest -> LBRS -> outside hand-ins. Collect the first four quests before entry; finish Bijou's inside handoff before leaving."
+        elseif data.route == "winterfall" then
+            summary = summary .. "\nOptional quests to pick up before grinding. Use your actual XP bar and measured kill rate to plan the remaining leveling time."
+        elseif data.route ~= "pickup" then
+            summary = summary .. (data.faction == "Horde" and "\nPlan for LBRS and three UBRS visits, with hand-ins between them. The first three skull quests can be done together."
+                or "\nPlan for BRD hand-ins and a return visit, the Stormwind event, then UBRS. All six True Masters handoffs are listed separately.")
+        end
+        summary = summary .. "\nXP uses current-level cached estimates, without bonuses or dungeon kill XP. Availability is predicted; confirm at the giver."
+        items[#items + 1] = {text = plain(summary)}
+        local labels = {completed = "[Done] Completed", ready = "[Picked up] Ready to turn in", active = "[Picked up] Active - in your log",
+            available = "Available - confirm at giver", future = "Locked", unknown = "Status unavailable - check quest log/giver"}
+        local lastStop
+        for index, row in ipairs(data.rows) do
+            if row.stop and row.stop ~= lastStop then
+                items[#items + 1] = {text = "|cffffcc00Stop " .. row.stop .. " - " .. plain(row.stopText) .. "|r"}
+                lastStop = row.stop
+            end
+            local lines = {"|c" .. statusColors[row.status] .. index .. ". " .. plain(row.name) .. "|r  [" .. row.id .. "]",
+                labels[row.status] .. (row.reason and row.reason ~= "" and (" - " .. plain(row.reason)) or ""),
+                "Quest level " .. (row.level or "?") .. " | Requires level " .. (row.minimum or "?") .. " | XP: " .. (row.xp ~= nil and ("~" .. row.xp) or "?"),
+                "Pick up: " .. plain(row.pickupText), "Turn in: " .. plain(row.turninText), plain(row.note)}
+            if row.optional then lines[#lines + 1] = "Optional LBRS extra" end
+            local tip = {"Left-click: pickup map. Right-click: turn-in map.", "Pins show a known location, not a live NPC position."}
+            for _, pair in ipairs({{"Pickup", row.locations}, {"Turn-in", row.turnins}}) do
+                local location = pair[2][1]
+                lines[#lines + 1] = location and (pair[1] .. " pin: " .. plain(location.label) .. string.format(" (%.1f, %.1f)", location.x, location.y))
+                    or (pair[1] .. " pin: coordinates unavailable")
+            end
+            items[#items + 1] = {key = "guide:" .. row.id, text = table.concat(lines, "\n"), guide = row, tip = tip}
+        end
+        U.status:SetText("Left-click: pickup map. Right-click: turn-in map. Next step jumps to current work.")
     elseif data.kind == "chain" then
         U.heading:SetText("Chain & rewards: " .. questName(data.id))
         U.description:SetText("Potential follow-ups, including branches. Extra prerequisites may apply. Click a step to retry missing client rewards.")
@@ -417,6 +469,8 @@ request = function(command, argument)
     U.pickups:Hide()
     U.clearPin:Hide()
     U.back:SetShown(command == "chain")
+    U.guideMenu:Hide()
+    U.nextStep:Hide()
     U.loadGold:Hide()
     for _, control in pairs(U.sortButtons) do control:Hide() end
     showFilters(false)
@@ -449,10 +503,14 @@ showChain = function(id)
 end
 
 showPickup = function(row)
-    local index = (U.mapSelection[row.id] or 0) % #row.locations + 1
+    if not row.locations or #row.locations == 0 then
+        U.status:SetText("No known coordinates for this handoff. Follow the written directions in the guide."); return
+    end
+    local key = row.locations[1].purpose and (row.id .. ":" .. row.locations[1].purpose) or row.id
+    local index = (U.mapSelection[key] or 0) % #row.locations + 1
     local ok, err = P.ShowPickup(row.id, row.locations[index])
     if ok then
-        U.mapSelection[row.id] = index
+        U.mapSelection[key] = index
         U.clearPin:SetEnabled(true)
         U.frame:Hide() -- Reopening preserves this page and its scroll position.
     else U.status:SetText(plain(err)) end
@@ -484,7 +542,11 @@ local function createPanel()
     if saved.bestSort == "xp" or saved.bestSort == "money" then U.bestSort = saved.bestSort end
     if saved.command == "zone" and type(saved.argument) == "string" and tonumber(saved.argument) then
         U.command, U.argument = "zone", saved.argument
-    elseif saved.command == "zones" then U.command = "zones" end
+    elseif saved.command == "zones" then U.command = "zones"
+    elseif saved.command == "onyxia" then
+        U.command = "onyxia"
+        U.argument = saved.argument == "lbrs" and "lbrs" or saved.argument == "winterfall" and "winterfall" or saved.argument == "pickup" and "pickup" or "attunement"
+    end
     U.zoneMode = saved.zoneMode == "pickups" and "pickups" or "quests"
     for _, option in ipairs(filterOptions) do if option[1] == saved.filter then U.filter = saved.filter end end
     -- Keep dragging off buttons and list entries.
@@ -498,6 +560,7 @@ local function createPanel()
     drag:SetScript("OnDragStop", function() frame:StopMovingOrSizing(); savePosition() end)
     U.best = button(frame, "Best zones", 16, -35, 125, function() request("next") end)
     U.choose = button(frame, "Choose zone", 149, -35, 125, function() request("zones") end)
+    U.onyxia = button(frame, "Onyxia guide", 282, -35, 169, function() request("onyxia", "pickup") end)
     U.refresh = button(frame, "Refresh", WIDTH - 111, -35, 95, function()
         P.InvalidateCache(); request(U.command, U.argument)
     end)
@@ -515,6 +578,25 @@ local function createPanel()
     U.back = button(frame, "Back to pickups", 16, -70, 150, function()
         U.zoneMode = "pickups"
         request("zone", tostring(U.returnZone))
+    end)
+    U.guideMenu = button(frame, "Route: Attunement  v", 16, -70, 255, function(self)
+        MenuUtil.CreateContextMenu(self, function(_, root)
+            for _, option in ipairs({{"pickup", "Pickup route"}, {"attunement", "Attunement"}, {"lbrs", "LBRS extras"}, {"winterfall", "Winterfall"}}) do
+                local route = option[1]
+                if route ~= "lbrs" or U.data.faction == "Horde" then
+                    root:CreateRadio(option[2], function() return U.data.route == route end, function() request("onyxia", route) end)
+                end
+            end
+        end)
+    end)
+    U.nextStep = button(frame, "Next step", 282, -70, 130, function()
+        local nextRow = U.data.rows[U.data.nextStep]
+        for _, item in ipairs(U.items) do
+            if nextRow and item.key == "guide:" .. nextRow.id then
+                U.scroll:SetVerticalScroll(math.min(item.offset, math.max(0, U.content:GetHeight() - U.scroll:GetHeight())))
+                return
+            end
+        end
     end)
     U.loadGold = button(frame, "Load rewards", 16, -70, 120, loadGold)
     U.loadGold:Hide()
@@ -598,6 +680,12 @@ function Q.ToggleUI()
     elseif U.data.kind == "chain" then watchRewards(U.data, U.serial)
     elseif U.data.kind == "next" then updateResult(U.data) end -- Fresh XP bar, same quest snapshot.
     if statesPending then scheduleStatusRefresh() end
+end
+
+function Q.OpenOnyxia(route)
+    if not U then createPanel() end
+    U.frame:Show()
+    request("onyxia", route == "lbrs" and route or route == "winterfall" and route or route == "attunement" and route or "pickup")
 end
 
 -- Reuse the Forever Questie dependency's round minimap icon implementation.

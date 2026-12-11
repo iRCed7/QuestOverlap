@@ -11,9 +11,9 @@ Compress-Archive -LiteralPath $taskAddon -DestinationPath $taskZipPath -Force
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $taskZip = [System.IO.Compression.ZipFile]::OpenRead($taskZipPath)
 try {
-    foreach ($taskFile in @('QuestOverlap.toc','Core.lua','Tooltip.lua','Rewards.lua','Planner.lua','UI.lua','README.md')) {
+    foreach ($taskFile in @('QuestOverlap.toc','Core.lua','Tooltip.lua','Rewards.lua','Planner.lua','Guides.lua','UI.lua','README.md')) {
         if (-not $taskZip.GetEntry('QuestOverlap/' + $taskFile)) { throw ('Missing packaged file: ' + $taskFile) }
     }
-    if ($taskZip.Entries.Count -ne 7) { throw 'Unexpected package contents' }
+    if ($taskZip.Entries.Count -ne 8) { throw 'Unexpected package contents' }
     Write-Output ('Verified package: ' + $taskZipPath + ' (' + (Get-Item -LiteralPath $taskZipPath).Length + ' bytes)')
 } finally { $taskZip.Dispose() }

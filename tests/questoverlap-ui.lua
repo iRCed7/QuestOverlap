@@ -658,4 +658,58 @@ panel=named.QuestOverlapPanel
 check(pending.command=='zones','fresh login restores zone picker')
 for _,f in ipairs(frames) do if f.parent==panel and f.kind=='EditBox' then search=f end end
 check(search:GetText()=='River','fresh login restores search text')
+respond({kind='zones',rows=P.FindZones(''),search=''})
+for _,f in ipairs(frames) do if f.parent==panel and f.kind=='ScrollFrame' then scroll=f end end
+local function guideData(state)
+    local data={kind='guide',route='pickup',faction='Horde',level=55,completed=0,xp=100,xpKnown=1,remaining=2,nextStep=1,rows={}}
+    for i=1,2 do data.rows[i]={id=4902+i,name=i==1 and "Warlord's Command" or 'Kibler quest',status=i==1 and state or 'future',
+        level=60,minimum=55,xp=i==1 and 100 or nil,pickupText='Kargath giver',turninText='Kargath turn-in',note='Dungeon directions',
+        stop=1,stopText='Pick up: Kargath giver',locations={{label='Pickup',map=1,area=3,x=5,y=47,purpose='Pickup'}},
+        turnins={{label='Turn-in',map=1,area=3,x=6,y=48,purpose='Turn in'}}} end
+    return data
+end
+local beforeGuideRewards=rewardStarts
+click(control('Onyxia guide'))
+check(pending.command=='onyxia' and pending.argument=='pickup','Onyxia button opens pickup route')
+respond(guideData('available'))
+check(rewardStarts==beforeGuideRewards and not rewardWatch,'guide never starts reward requests')
+local guideText=listed()
+check(guideText:find('Stop 1',1,true) and guideText:find('Pick up: Kargath giver',1,true),'pickup stops and directions displayed')
+check(guideText:find('Turn in: Kargath turn-in',1,true) and guideText:find('XP: ?',1,true),'turn-ins and unknown XP displayed')
+check(control('Next step'):IsShown() and not control('Zone quests'):IsShown(),'guide uses its own controls')
+check(control('Clear map pin').points[1][2]==420,'guide map control avoids route and next buttons')
+click(control('Next step')); check(scroll:GetVerticalScroll()>0,'next step jumps past overview')
+local guideRow
+for _,row in ipairs(rows()) do if row:IsShown() and row.guide and row.guide.id==4903 then guideRow=row; break end end
+check(guideRow~=nil,'next step is visible')
+mapFails=false; shownLocation=nil
+guideRow.scripts.OnClick(guideRow,'RightButton')
+check(shownLocation.purpose=='Turn in' and not panel:IsShown(),'right-click opens turn-in map and hides panel')
+Q.ToggleUI(); check(panel:IsShown() and not pending,'map return preserves cached guide')
+local guideRequests=requests
+events.scripts.OnEvent(events,'QUEST_ACCEPTED',4903)
+timers[#timers].callback(); check(pending and pending.command=='onyxia','acceptance schedules guide refresh')
+respond(guideData('active'))
+check(listed():find('[Picked up] Active',1,true),'accepted guide quest visibly marked')
+events.scripts.OnEvent(events,'QUEST_TURNED_IN',4903)
+timers[#timers].callback(); respond(guideData('completed'))
+check(listed():find('[Done] Completed',1,true),'completed guide quest visibly marked')
+click(control('Route: Pickup route  v'))
+check(menuChoices['Pickup route'].selected() and menuChoices['LBRS extras'],'Horde route dropdown includes extras and current selection')
+menuChoices['Attunement'].action(); local full=guideData('ready'); full.route='attunement'; respond(full)
+check(listed():find('[Picked up] Ready to turn in',1,true),'ready state distinguished from merely accepted')
+click(control('Route: Attunement  v')); menuChoices['Winterfall'].action()
+local winter=guideData('available'); winter.route='winterfall'; respond(winter)
+events.scripts.OnEvent(events,'PLAYER_LOGOUT')
+check(QuestOverlapCharDB.command=='onyxia' and QuestOverlapCharDB.argument=='winterfall','guide route saved per character')
+click(panel.CloseButton); cached={}
+assert(loadfile('QuestOverlap/UI.lua'))('QuestOverlap',Q)
+events=frames[#frames]; events.scripts.OnEvent(events,'ADDON_LOADED','QuestOverlap')
+Q.ToggleUI(); panel=named.QuestOverlapPanel
+check(pending.command=='onyxia' and pending.argument=='winterfall','fresh login restores chosen guide route')
+respond(winter)
+Q.OpenOnyxia('attunement'); full.faction='Alliance'; respond(full)
+click(control('Route: Attunement  v'))
+check(not menuChoices['LBRS extras'],'Horde-only extras hidden from Alliance')
+check(rewardStarts==beforeGuideRewards,'all guide interactions remain free of reward requests')
 print('QuestOverlap UI: '..checks..' checks passed; '..finalPool..' pooled rows for 503 zones.')

@@ -729,9 +729,10 @@ function P.ShowPickup(id, location)
     local entry = location.kind == "object" and -location.id or location.id
     local data = {id = entry, Name = location.label, Type = "manual", IsObjectiveNote = false,
         Icon = "Interface\\Icons\\INV_Misc_Book_09", GetIconScale = function() return 1 end,
-        ManualTooltipData = {Title = P.records[id].name,
-            Body = {{"Pickup:", location.label}, {"Location:", string.format("%.1f, %.1f (known spawn)", location.x, location.y)},
-                {"QuestOverlap:", "Clear using the Outside pickups panel."}}, disableShiftToRemove = true}}
+        ManualTooltipData = {Title = P.records and P.records[id] and P.records[id].name
+                or Q.db.QueryQuestSingle(id, "name") or ("Quest " .. id),
+            Body = {{(location.purpose or "Pickup") .. ":", location.label}, {"Location:", string.format("%.1f, %.1f (known spawn)", location.x, location.y)},
+                {"QuestOverlap:", "Clear using Clear map pin in the panel."}}, disableShiftToRemove = true}}
     -- Track the ID before drawing so a partial failure can be cleaned up too.
     pinnedID = entry
     local ok, icon = pcall(mapModule.DrawManualIcon, mapModule, data, location.area, location.x, location.y, "QuestOverlap")
@@ -821,6 +822,7 @@ end
 
 -- One shared query path for the panel and optional chat commands.
 function P.Query(command, argument, level, tick)
+    if command == "onyxia" then return Q.Guides.Query(level, argument, tick) end
     if command == "chain" then
         local id = tonumber(argument)
         local rows = id and P.Chain(id, tick) or {}
@@ -1027,12 +1029,13 @@ SlashCmdList.QUESTOVERLAP = function(message)
     local command, argument = message:match("^%s*(%S*)%s*(.-)%s*$")
     command = command:lower()
     if command == "" and Q.ToggleUI then Q.ToggleUI(); return end
+    if command == "onyxia" and Q.OpenOnyxia then Q.OpenOnyxia(argument); return end
     if command == "more" then
         if job then say("Still checking quests; please wait.") else more() end
         return
     end
     if command ~= "next" and command ~= "zone" then
-        say("/qo next - best zones within 3 levels; /qo zone Riverglades - outside pickups leading there; /qo more - next results.")
+        say("/qo onyxia - attunement guide; /qo next - best zones within 3 levels; /qo zone Riverglades - outside pickups leading there; /qo more - next results.")
         return
     end
     if command == "zone" and argument == "" then say("Choose a zone: /qo zone Riverglades (partial names work)."); return end

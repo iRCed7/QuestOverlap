@@ -20,6 +20,7 @@ function run(args, marker) {
 }
 run([lua, 'tests/questoverlap-ui.lua'], /^QuestOverlap UI: \d+ checks passed/m);
 run([lua, 'tests/questoverlap-rewards.lua'], /^QuestOverlap rewards: \d+ checks passed/m);
+run([lua, 'tests/questoverlap-guides.lua'], /^QuestOverlap guides: \d+ checks passed/m);
 if (process.argv[2] === '--forever') {
   const addons = process.argv[3];
   if (!addons || !fs.existsSync(path.join(addons, 'QuestieDB'))) {

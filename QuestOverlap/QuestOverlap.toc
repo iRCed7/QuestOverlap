@@ -2,7 +2,7 @@
 ## Title: QuestOverlap
 ## Notes: Mob quest overlaps, next-zone recommendations, and cross-zone quest pickups.
 ## Author: QuestOverlap
-## Version: 1.12.4
+## Version: 1.13.0
 ## SavedVariables: QuestOverlapDB
 ## SavedVariablesPerCharacter: QuestOverlapCharDB
 ## Dependencies: Questie, QuestieDB
@@ -12,4 +12,5 @@ Core.lua
 Tooltip.lua
 Rewards.lua
 Planner.lua
+Guides.lua
 UI.lua

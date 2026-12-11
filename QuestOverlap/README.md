@@ -1,4 +1,4 @@
-# QuestOverlap 1.12.4
+# QuestOverlap 1.13.0
 
 A small World of Warcraft Forever addon that adds quest overlaps to a mob's existing tooltip.
 
@@ -11,6 +11,21 @@ Kill objectives, shared kill credit, direct quest-item drops, and items inside m
 ## Use the panel (no commands needed)
 
 Click the round **book icon around the minimap**. Hover it to see the **QuestOverlap** label. It replaces the old rectangular button.
+
+### Onyxia guide and pickup route
+
+Click **Onyxia guide**, or type **/qo onyxia**. It opens **Pickup route** for your faction. The **Route** menu also offers the complete **Attunement** path, **LBRS extras** for Horde, and optional **Winterfall** quests. **Next step** jumps to the current work. The selected route is saved per character.
+
+- **Automatic tracking:** quests show **[Picked up] Active**, **[Picked up] Ready to turn in**, or **[Done] Completed**, plus available, locked or unknown states. The same quiet quest-event refresh used by the zone planner updates the guide after acceptance, abandonment and hand-in. No manual checkboxes, quest acceptance, or background polling are needed. Full Attunement keeps completed and locked steps visible.
+- **Pickup route:** batches quests at the same giver. Ready hand-ins come first. Before the Horde LBRS stage it groups Kargath pickups, both Kibler quests at Flame Crest, then inside-dungeon pickups and work already in your log. Accepting a quest removes its pickup action and marks it as ongoing work. Locked follow-ups appear only when available; the full guide explains their prerequisites and intermediate hand-ins. Once the LBRS main quest is ready or the character advances to later attunement stages, unaccepted LBRS extras are omitted; already accepted extras remain visible. This is an efficient stage-based order, not a shortest-time solver: it does not model current location, flight paths or hearthstone cooldowns.
+- **Full path:** 16 Alliance steps, including all six True Masters handoffs, BRD note/escort sequencing, the Stormwind event and the final UBRS trip. Horde has 15 steps including Forever's Blood and Thunder introduction, one LBRS and three UBRS visits, Rexxar/Myranda travel and all four skull quests. The first three skulls form a parallel group; all three hand-ins unlock Axtroz. Forever and legacy Great Masquerade IDs share one logical step, selected from your live progress.
+- **Every step:** quest ID/name, level requirement, status, pickup giver/place, turn-in giver/place, route instructions and current-level quest XP where known. **Left-click** shows a pickup map pin; **right-click** shows the turn-in. **Clear map pin** removes it. Locations come from installed Questie data; missing dungeon/drop coordinates remain unmappable. Pins show known positions, not a live Rexxar patrol or a cave entrance.
+- **Optional pickups from the leveling route:** The Pack Mistress, all three Horde Bijou quests, both Kibler quests and Urok Doomhowl. The guide explains the inside-LBRS Bijou return and Urok event supplies. Winterfall Activity and Threat of the Winterfall are separate optional leveling quests, not attunement requirements.
+- **XP:** remaining known quest rewards are summed once per logical step, excluding completed quests. Full route totals include locked steps and label incomplete coverage; they are not a promise that you can earn that XP immediately. Estimates use current-level static/cached data, without bonuses, dungeon kill XP, fixed Winterfall kill rates or a guaranteed finishing level. Browsing guides starts no client reward requests. Each guide query reads its small fixed route through the existing bounded worker, without building the all-zone indexes.
+
+Completion history can be incomplete. A final completed amulet quest marks attunement complete without inventing earlier history; check the amulet is in your own bags. Confirm availability and event behavior in game. Route notes were cross-checked against installed Forever Questie records and the [Forever attunement overview](https://wowforeversite.wiki/guides/onyxia-attunement/).
+
+### Zone planning
 
 - **Best zones:** compact colored quest counts, XP/gold icons, and a projected level. XP includes known quest rewards and estimated overlapping objective kills. Click a zone for its quest list; hover for the breakdown. **Load rewards** checks missing client data.
 - **Choose zone:** starts with collapsed continent groups, with Eastern Kingdoms and Kalimdor first. Click [+]/[-] to expand/collapse; other known regions, including Forever-specific ones, remain available. Search such as **Riverglades** looks across all groups without expanding them; Enter selects a single match. Internal dungeon markers and unnamed/unknown zone labels are omitted. Expansion state is kept while the panel exists.

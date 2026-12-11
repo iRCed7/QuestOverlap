@@ -2,6 +2,15 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.13.0 — Onyxia attunement guide and tracked pickup route
+
+- Add Onyxia guide and /qo onyxia, opening a faction-specific Pickup route. Group available pickups by giver, prioritize ready hand-ins, and collect Kargath/Flame Crest extras before the Horde LBRS stage. Accepted quests move to marked ongoing work; later stages omit unaccepted LBRS extras.
+- Automatically mark Picked up, Ready to turn in and Completed from live quest state and known history. Reuse coalesced status updates, session caching, scroll anchoring and bounded rows; save the selected route per character. Next step jumps to current work.
+- Include the complete 16-step Alliance and 15-step Forever Horde paths, with giver locations, turn-ins, dungeon visits and route instructions. Handle both Great Masquerade IDs as one step, the BRD note prerequisites, the parallel first three skulls and Axtroz's all-three gate.
+- Include seven optional Horde LBRS quests with their inside-dungeon handoffs, plus two optional Winterfall quests. Support pickup and turn-in map pins using installed coordinates; missing dungeon/drop locations remain explicit.
+- Show per-quest XP and partial remaining reward totals from current-level static/cached data. Never add assumed dungeon-kill totals, fixed grind rates or completion flags. Read only the selected guide's records, without all-zone scans, polling or client reward requests.
+- Validation: 686 automated checks against 6,106 installed Forever quests and simulated client state, plus six Lua 5.1 syntax checks. Live-game rendering and server events remain unverified. Pickup ordering does not model current location, flight paths or hearthstone cooldown.
+
 ## 1.12.4 — Compact controls and continent picker
 
 - Replace the five status buttons with one native Status dropdown beside the zone tabs. Preserve all filters and saved selection; use two control rows and reclaim 58 pixels for the quest list. Keep long chain titles readable.
