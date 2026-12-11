@@ -1,12 +1,17 @@
-# QuestOverlap 1.13.0
+# QuestOverlap 1.14.0
 
 A small World of Warcraft Forever addon that adds quest overlaps to a mob's existing tooltip.
 
-- Hover a mob to see one yellow line: **QuestOverlap: N available quests (Shift)**.
-- Only unaccepted quests you can accept now count. Active, completed and locked quests are omitted from this section. When none qualify, no section is added.
-- **Hold Shift** to expand quest names, quest difficulty, minimum acceptance levels, and known quest givers/zones. Release Shift to collapse, without moving the mouse.
+- Hover a mob to see **QuestOverlap: N one-time objectives (Shift)**. This counts distinct available quests with a direct kill/shared-credit objective or a matching quest-specific item, once per quest.
+- A separate muted line shows **Also available: N repeatable / N loot/item turn-ins** when those groups exist. They do not inflate the main count. A mob with only these matches explicitly shows **0 one-time objectives**.
+- Only unaccepted quests you can accept now count, in every group. Active, completed and locked quests are omitted from this tooltip section. When no group qualifies, no section is added.
+- **Hold Shift** to see **One-time objectives**, **Repeatable quests**, and **Other loot/item turn-ins** separately, with quest names, difficulty, minimum acceptance levels and known givers/zones. Repeatable entries distinguish Daily, Weekly and Monthly where flagged. **Loot match** names the items connecting this mob to each quest. Release Shift to collapse without moving the mouse.
 
-Kill objectives, shared kill credit, direct quest-item drops, and items inside mob-dropped containers are included. A quest with multiple matching objectives counts once. The zone planner still supports all quest statuses and completed history.
+Kill objectives, shared kill credit, direct quest-item drops, and items inside mob-dropped containers are included. A direct kill/credit match takes priority over ordinary loot for the same quest/mob. Item class 12 identifies quest-specific items in installed Questie data; other or missing classes appear under Other loot/item turn-ins when there is no direct objective. Thus one-time cloth donations and incidental gem/herb/potion matches are distinguishable too. Required quest items inside ordinary containers remain quest-specific matches.
+
+Repeatability comes from Questie's quest/special flags, never from level 60, quest names, or reputation rewards alone. Ordinary one-time quests that award reputation retain their normal classification. This describes how the mob matches a quest, not a guarantee that its giver is in your current zone; cross-zone targeted quests remain useful and their known giver locations are shown with Shift. Database omissions or incorrect drop links can still affect suggestions.
+
+Classification uses the existing finite startup index and cached static flags. Item names and giver details are resolved only for Shift details, without client reward requests, extra all-zone scans or polling. The zone planner and Onyxia guide retain their existing eligibility and completion rules.
 
 ## Use the panel (no commands needed)
 

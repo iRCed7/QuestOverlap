@@ -28,14 +28,30 @@ local function decorate(tooltip, data)
     local rows = Q.AvailableRows(npc, expanded)
     if #rows == 0 then return end
     decorated[tooltip] = {expanded = expanded, guid = guid}
-    tooltip:AddLine("QuestOverlap: " .. #rows .. (#rows == 1 and " available quest" or " available quests")
+    local counts = {quest = 0, repeatable = 0, loot = 0}
+    for _, row in ipairs(rows) do counts[row.category] = counts[row.category] + 1 end
+    tooltip:AddLine("QuestOverlap: " .. counts.quest .. (counts.quest == 1 and " one-time objective" or " one-time objectives")
         .. (expanded and "" or " (Shift)"), 1, 0.82, 0)
+    local other = {}
+    if counts.repeatable > 0 then other[#other + 1] = counts.repeatable .. " repeatable" end
+    if counts.loot > 0 then other[#other + 1] = counts.loot .. " loot/item turn-ins" end
+    if #other > 0 then tooltip:AddLine("  Also available: " .. table.concat(other, " / "), 0.65, 0.7, 0.8, true) end
     if not expanded then return end
+    local titles = {quest = "One-time objectives", repeatable = "Repeatable quests", loot = "Other loot/item turn-ins"}
+    local colors = {quest = {1, 0.82, 0}, repeatable = {0.6, 0.8, 1}, loot = {0.7, 0.7, 0.7}}
+    local category
     for _, row in ipairs(rows) do
+        local color = colors[row.category]
+        if category ~= row.category then
+            category = row.category
+            tooltip:AddLine(titles[category] .. " (" .. counts[category] .. ")", color[1], color[2], color[3])
+        end
         local level = row.level == -1 and "scales" or type(row.level) == "number" and row.level > 0 and row.level or "?"
         local minimum = type(row.minimum) == "number" and row.minimum > 0 and " (requires Lv " .. row.minimum .. ")" or ""
-        tooltip:AddLine("[Lv " .. level .. "] " .. plain(row.name) .. minimum, 1, 0.82, 0, true)
-        if row.detail then tooltip:AddLine("  " .. plain(row.detail), 1, 0.82, 0, true) end
+        local repeatLabel = row.repeatKind and " [" .. row.repeatKind .. "]" or ""
+        tooltip:AddLine("[Lv " .. level .. "] " .. plain(row.name) .. minimum .. repeatLabel, color[1], color[2], color[3], true)
+        if row.items then tooltip:AddLine("  Loot match: " .. plain(row.items), color[1], color[2], color[3], true) end
+        if row.detail then tooltip:AddLine("  " .. plain(row.detail), color[1], color[2], color[3], true) end
     end
 end
 

@@ -26,7 +26,7 @@ end
 -- prerequisites, corrected objectives and localized names. Never edit its tables.
 function Q.Bind(db, player, corrections, blacklist, tracker)
     Q.db, Q.player, Q.corrections, Q.blacklist, Q.tracker = db, player, corrections, blacklist, tracker
-    Q.index, Q.itemMobs = {}, {}
+    Q.index, Q.itemMobs, Q.repeatKinds = {}, {}, {}
 end
 
 -- Follow item containers too: e.g. a quest item inside a bag dropped by a mob.
@@ -45,23 +45,56 @@ function Q.ItemSources(itemID)
     return result
 end
 
-local function add(npcID, questID)
+local function add(npcID, questID, kind)
     if type(npcID) ~= "number" or npcID <= 0 then return end
     local quests = Q.index[npcID]
     if not quests then quests = {}; Q.index[npcID] = quests end
-    quests[questID] = true
+    -- A direct objective wins over an incidental loot match for the same mob.
+    -- Keep one scalar per edge rather than allocating item lists for every drop.
+    if quests[questID] ~= true then quests[questID] = kind or true end
 end
 
 function Q.IndexQuest(id)
     local objectives = Q.db.QueryQuestSingle(id, "objectives") or {}
     for _, objective in pairs(objectives[1] or {}) do add(objective[1], id) end
     for _, objective in pairs(objectives[3] or {}) do
-        for npc in pairs(Q.ItemSources(objective[1])) do add(npc, id) end
+        -- Questie item class 12 is a quest item. Other/unknown item classes can
+        -- connect ordinary loot (cloth, gems, potions) to unrelated turn-ins.
+        local kind = Q.db.QueryItemSingle(objective[1], "class") == 12 and true or "loot"
+        for npc in pairs(Q.ItemSources(objective[1])) do add(npc, id, kind) end
     end
     for _, objective in pairs(objectives[5] or {}) do
         for _, npc in pairs(objective[1] or {}) do add(npc, id) end
         if objective[2] then add(objective[2], id) end
     end
+end
+
+-- Same flag semantics as the installed Forever QuestieDB helpers. Cache static
+-- classification only; availability is still checked against live state.
+function Q.RepeatKind(id)
+    if Q.repeatKinds[id] ~= nil then return Q.repeatKinds[id] or nil end
+    local flags = Q.db.QueryQuestSingle(id, "questFlags") or 0
+    local special = Q.db.QueryQuestSingle(id, "specialFlags") or 0
+    local kind
+    if flags % 8192 >= 4096 then kind = "Daily"
+    elseif flags % 65536 >= 32768 then kind = "Weekly"
+    elseif flags % 131072 >= 65536 then kind = "Monthly"
+    elseif special % 2 >= 1 then kind = special % 8 >= 4 and "Monthly" or "Repeatable" end
+    Q.repeatKinds[id] = kind or false
+    return kind
+end
+
+local function matchedItems(id, npcID)
+    local names, seen = {}, {}
+    for _, objective in pairs((Q.db.QueryQuestSingle(id, "objectives") or {})[3] or {}) do
+        local item = objective[1]
+        if not seen[item] and Q.ItemSources(item)[npcID] then
+            seen[item] = true
+            names[#names + 1] = Q.db.QueryItemSingle(item, "name") or ("Item " .. item)
+        end
+    end
+    table.sort(names)
+    return #names > 0 and table.concat(names, ", ") or nil
 end
 
 local function done(id)
@@ -267,22 +300,30 @@ function Q.Giver(id)
     return best
 end
 
--- Compact hover mode only needs IDs/names; giver lookups are deferred to Shift.
+-- Compact hover reads cached match kinds and static repeat flags. Giver and
+-- matched-item names are deferred to Shift; no client reward requests are made.
+local categoryOrder = {quest = 1, repeatable = 2, loot = 3}
 function Q.AvailableRows(npcID, details)
     local rows, get = {}, Q.db.QueryQuestSingle
     for id in pairs(Q.index[npcID] or {}) do
         if Q.Status(id) == "available" then
             local name = get(id, "name")
             if name then
-                local row = {id = id, name = name}
+                local repeatKind = Q.RepeatKind(id)
+                local category = repeatKind and "repeatable" or Q.index[npcID][id] == "loot" and "loot" or "quest"
+                local row = {id = id, name = name, category = category, repeatKind = repeatKind}
                 if details then
                     row.level, row.minimum, row.detail = get(id, "questLevel"), get(id, "requiredLevel"), Q.Giver(id)
+                    row.items = matchedItems(id, npcID)
                 end
                 rows[#rows + 1] = row
             end
         end
     end
-    table.sort(rows, function(a,b) return a.name == b.name and a.id < b.id or a.name < b.name end)
+    table.sort(rows, function(a,b)
+        if a.category ~= b.category then return categoryOrder[a.category] < categoryOrder[b.category] end
+        return a.name == b.name and a.id < b.id or a.name < b.name
+    end)
     return rows
 end
 

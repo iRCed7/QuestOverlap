@@ -277,16 +277,16 @@ local giver, giverReads = Q.Giver, 0
 Q.Giver=function(id) giverReads=giverReads+1; return giver(id) end
 post(GameTooltip,data)
 same(#output,1,'one compact count line')
-same(output[1][1],'QuestOverlap: 1 available quest (Shift)','count and Shift hint')
+same(output[1][1],'QuestOverlap: 1 one-time objective (Shift)','count and Shift hint')
 same(output[1][2],1,'available yellow')
 same(giverReads,0,'collapsed tooltip defers giver lookup')
 post(GameTooltip,data)
 same(#output,1,'duplicate callback suppressed')
 shift=true; scripts.OnEvent(nil,'MODIFIER_STATE_CHANGED','LSHIFT')
 same(rebuilds,1,'Shift rebuilds without rehover')
-same(#output,3,'expanded header name and giver')
-check(output[2][1]:find('[Lv 10] Test quest 1000000 (requires Lv 1)',1,true),'expanded quest levels')
-check(output[3][1]:find('Friendly giver - Area 123',1,true),'expanded giver and zone')
+same(#output,5,'expanded summary, category, name, loot and giver')
+check(output[3][1]:find('[Lv 10] Test quest 1000000 (requires Lv 1)',1,true),'expanded quest levels')
+check(output[5][1]:find('Friendly giver - Area 123',1,true),'expanded giver and zone')
 same(giverReads,1,'giver fetched only for details')
 scripts.OnEvent(nil,'MODIFIER_STATE_CHANGED','LCTRL')
 scripts.OnEvent(nil,'MODIFIER_STATE_CHANGED','RSHIFT')
@@ -329,7 +329,7 @@ completed[1000000]=nil
 quest(1000100,{name='Another pickup',objectives={{{100}}}})
 Q.IndexQuest(1000100)
 shift=false; post(GameTooltip,data)
-same(output[1][1],'QuestOverlap: 2 available quests (Shift)','plural count deduplicates kill and drop sources')
+same(output[1][1],'QuestOverlap: 2 one-time objectives (Shift)','plural count deduplicates kill and drop sources')
 on[1000000],on[1000100]=true,true
 shift=true; scripts.OnEvent(nil,'MODIFIER_STATE_CHANGED','LSHIFT')
 same(#output,0,'accepting all matching quests removes section on rebuild')
@@ -344,5 +344,7 @@ assert(loadfile('tests/questoverlap-planner.lua'))({Q=Q,fixture=fixture,db=db,en
     setLevel=function(value) level=value end, setRace=function(value) race=value end,
     setCombat=function(value) combat=value end})
 assert(loadfile('tests/questoverlap-guides-installed.lua'))({Q=Q,check=check,same=same,on=on,ready=ready,completed=completed,
+    setLevel=function(value) level=value end,setRace=function(value) race=value end})
+assert(loadfile('tests/questoverlap-tooltip-installed.lua'))({Q=Q,check=check,same=same,on=on,completed=completed,
     setLevel=function(value) level=value end,setRace=function(value) race=value end})
 print('QuestOverlap: '..count..' checks passed; '..total..' installed Forever quests indexed.')

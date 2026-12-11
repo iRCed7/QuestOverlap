@@ -2,6 +2,15 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.14.0 — Separate ordinary quest objectives from farming and loot turn-ins
+
+- Split mob tooltips into one-time objectives, repeatable quests, and other loot/item turn-ins. The main yellow count includes distinct available quests with direct kill/shared-credit objectives or matching quest-specific items. Repeatable and incidental loot matches have separate muted counts; repeatable-only/loot-only mobs explicitly show zero one-time objectives.
+- Hold Shift for grouped details, Daily/Weekly/Monthly labels where flagged, matched item names and known givers. Preserve immediate Shift expansion/collapse and duplicate suppression. Deduplicate quests and matched items; direct objectives take priority over ordinary loot within the same quest/mob match.
+- Read repeatability from installed Questie flag semantics, not quest level, name or reputation rewards. Separate one-time cloth donations too. Keep quest-specific items inside ordinary dropped containers in the main group. Unknown item classes are shown under other loot/item turn-ins rather than assumed quest-specific.
+- Preserve existing eligibility: active, completed, level-locked and incompatible quests are omitted in every tooltip group. Keep cross-zone targeted quests; this is not a geographic filter. Zone planning and Onyxia tracking behavior remain unchanged.
+- Reuse the finite startup index with scalar match classifications and cached repeat flags. Item names and giver details are deferred to Shift. No client reward requests, polling or all-zone planning is added.
+- Validation: 751 automated checks against 6,106 installed Forever quests and simulated client state, plus six Lua 5.1 syntax checks. Includes actual Winterfall E'ko, bead turn-ins, Winterfall Intrusion, Demon Dogs, Carrion Grubbage and Mageweave donation records. Live-game rendering remains unverified.
+
 ## 1.13.0 — Onyxia attunement guide and tracked pickup route
 
 - Add Onyxia guide and /qo onyxia, opening a faction-specific Pickup route. Group available pickups by giver, prioritize ready hand-ins, and collect Kargath/Flame Crest extras before the Horde LBRS stage. Accepted quests move to marked ongoing work; later stages omit unaccepted LBRS extras.
