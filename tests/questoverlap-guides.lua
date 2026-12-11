@@ -1,7 +1,8 @@
 local checks = 0
 local function check(value, message) assert(value, message); checks = checks + 1 end
 local faction, states, missing, unknownXP = 'Horde', {}, {}, {}
-local Q = {Call = function(fn, ...) if fn then return fn(...) end end}
+local Q = {}
+assert(loadfile('QuestOverlap/Core.lua'))('QuestOverlap',Q)
 UnitFactionGroup = function() return faction end
 Q.PlannerStatus = function(id) return states[id] or 'future', 'prerequisite' end
 local known, sources = {}, {}
@@ -21,6 +22,23 @@ Q.db = {
 }
 Q.zoneDB = {GetUiMapIdByAreaId = function(_,area) return area + 100 end}
 Q.tracker = {GetZoneNameByID = function(_,area) return 'Zone ' .. area end}
+check(Q.ZoneName(3)=='Zone 3','legacy TrackerUtils colon lookup remains supported')
+Q.zoneDB.GetZoneName=function(area) assert(area==3,'AreaTable ID must be the first argument'); return 'Badlands' end
+check(Q.ZoneName(3)=='Badlands','current ZoneDB dot lookup takes priority over legacy tracker')
+Q.zoneDB.GetZoneName=function() return '' end
+check(Q.ZoneName(3)=='Zone 3','empty current provider result falls back')
+Q.zoneDB.GetZoneName=function() error('provider unavailable') end
+check(Q.ZoneName(3)=='Zone 3','failed current provider result falls back safely')
+local oldTracker=Q.tracker
+Q.tracker={}
+C_Map={GetAreaInfo=function(area) assert(area==3,'client receives AreaTable ID'); return 'Native Badlands' end}
+check(Q.ZoneName(3)=='Native Badlands','client area name works without tracker naming API')
+C_Map.GetAreaInfo=function() return 23 end
+check(Q.ZoneName(3)==nil,'non-string provider results do not become zone names')
+C_Map=nil; Q.tracker=nil; Q.zoneDB.GetZoneName=nil
+check(Q.ZoneName(3)==nil,'missing naming providers fail gracefully')
+check(Q.ZoneName(nil)==nil and Q.ZoneName(-1)==nil and Q.ZoneName('3')==nil,'invalid area identifiers are rejected')
+Q.tracker=oldTracker
 Q.Rewards = {Read = function(id, refresh) assert(not refresh, 'Guide must not request rewards'); return {xp = not unknownXP[id] and 100 or nil} end}
 assert(loadfile('QuestOverlap/Guides.lua'))('QuestOverlap',Q)
 local G = Q.Guides
@@ -37,6 +55,11 @@ check(ticks>15 and ticks<400,'guide yields in a bounded set of records')
 check(h.xp==1500 and h.xpKnown==15,'per-quest known XP counted once')
 check(h.rows[10].note:find('Parallel group',1,true) and h.rows[13].note:find('all three',1,true),'parallel skulls and Axtroz gate explained')
 check(h.rows[1].locations[1].x==5,'invalid dungeon coordinates skipped')
+check(h.rows[1].locations[1].label:find('Zone 3',1,true),'guide pin labels use legacy zone lookup')
+Q.zoneDB.GetZoneName=function(area) return area==3 and 'Badlands' or 'Burning Steppes' end
+Q.tracker={}
+h=G.Query(55,'attunement')
+check(h.rows[1].locations[1].label:find('Badlands',1,true),'guide pin labels use current zone lookup without tracker helper')
 states[98325]='completed'; states[4903]='active'; states[4941]='available'
 h=G.Query(55,'attunement')
 check(h.completed==1 and h.nextStep==2 and h.rows[2].status=='active','active quest prioritized over available pickup')

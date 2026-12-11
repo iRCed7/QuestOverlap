@@ -85,6 +85,9 @@ for (const name of ['areaIdToUiMapId','uiMapIdToAreaId','subZoneToParentZone','d
 }
 zoneSources.enums = fs.readFileSync(path.join(dbRoot,'src/corrections/enum/zones.lua'),'utf8');
 const localizationSource = fs.readFileSync(path.join(root,'Questie/Localization/lookups/lookupZones.lua'),'utf8');
+const zoneDBSource = fs.readFileSync(path.join(root,'Questie/Database/Zones/zoneDB.lua'),'utf8').replace(/\r/g,'');
+const zoneNameFunction = zoneDBSource.match(/^function ZoneDB.GetZoneName\([\s\S]*?\nend/m);
+const zoneNameSource = zoneNameFunction ? 'local zoneNameCache = {}\n' + zoneNameFunction[0] : null;
 // Lua strings use decimal escapes for control characters, not JSON \u escapes.
 function lua(value) {
     if (value == null) return 'nil';
@@ -95,7 +98,7 @@ function lua(value) {
 }
 const out = '.tool-cache/questoverlap';
 fs.mkdirSync(out,{recursive:true});
-fs.writeFileSync(path.join(out,'installed.lua'),'return '+lua({entities,functions,metaSources,states,zoneSources,localizationSource}));
+fs.writeFileSync(path.join(out,'installed.lua'),'return '+lua({entities,functions,metaSources,states,zoneSources,localizationSource,zoneNameSource}));
 for (const id of [6,783,92682,94489,97277,97485,98386]) {
     const q=entities.Quest.get(id);
     console.log(id, q && q.get(1), 'level',q && q.get(4), 'objectives',JSON.stringify(q&&q.get(10),(_,v)=>v instanceof Map?Object.fromEntries(v):v));

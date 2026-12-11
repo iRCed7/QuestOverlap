@@ -29,6 +29,19 @@ function Q.Bind(db, player, corrections, blacklist, tracker)
     Q.index, Q.itemMobs, Q.repeatKinds = {}, {}, {}
 end
 
+-- Questie 12.19 moved area names from TrackerUtils to ZoneDB (dot syntax).
+-- Keep the old colon-method fallback; these are AreaTable IDs, not UiMap IDs.
+function Q.ZoneName(area)
+    if type(area) ~= "number" or area <= 0 then return nil end
+    local function usable(name) return type(name) == "string" and name:find("%S") ~= nil end
+    local name = Q.Call(Q.zoneDB and Q.zoneDB.GetZoneName, area)
+    if usable(name) then return name end
+    name = Q.Call(Q.tracker and Q.tracker.GetZoneNameByID, Q.tracker, area)
+    if usable(name) then return name end
+    name = Q.Call(C_Map and C_Map.GetAreaInfo, area)
+    if usable(name) then return name end
+end
+
 -- Follow item containers too: e.g. a quest item inside a bag dropped by a mob.
 -- Cache only completed root walks, so cycles cannot poison another item's cache.
 function Q.ItemSources(itemID)
@@ -290,7 +303,7 @@ function Q.Giver(id)
                         end
                     end
                 end
-                local zoneName = zone and Q.Call(Q.tracker.GetZoneNameByID, Q.tracker, zone)
+                local zoneName = zone and Q.ZoneName(zone)
                 local rank = kind * 2 + (zoneName and 0 or 1)
                 if name and (not bestRank or rank < bestRank or (rank == bestRank and starterID < bestID)) then
                     best = (kind == 3 and "Starts with " or "From ") .. name .. (zoneName and " - " .. zoneName or "")

@@ -23,7 +23,7 @@ function P.Zone(area)
 end
 
 local function zoneName(area)
-    return P.names[area] or Q.Call(Q.tracker.GetZoneNameByID, Q.tracker, area) or ("Area " .. area)
+    return P.names[area] or Q.ZoneName(area) or ("Area " .. area)
 end
 
 local function sortedKeys(set)
@@ -59,7 +59,7 @@ function P.BuildZones(tick)
         tick()
     end
     for area in pairs(areas) do
-        names[area] = Q.Call(Q.tracker.GetZoneNameByID, Q.tracker, area) or ("Area " .. area)
+        names[area] = Q.ZoneName(area) or ("Area " .. area)
         tick()
     end
     -- Questie's Forever lookup includes new continents/zones. Do not copy a

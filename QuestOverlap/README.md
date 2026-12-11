@@ -1,4 +1,4 @@
-# QuestOverlap 1.14.1
+# QuestOverlap 1.14.2
 
 A small World of Warcraft Forever addon that adds quest overlaps to a mob's existing tooltip.
 
@@ -58,6 +58,8 @@ The panel is created on first use. It reuses only enough rows for the visible li
 **Live quest status:** notifications are coalesced for 1.2 seconds. Routine log/objective events first check only Questie's accepted quest IDs and native ready-to-turn-in flags; changing a kill/item progress count alone does not rerun zone planning. Acceptance, removal/abandonment and turn-in events wait until 1.2 seconds after the last such event so Questie can settle completion state. Only a detected status change invalidates snapshots. Hidden panels perform no probes, timers or queries; pending changes are checked after reopening. Combat defers automatic checks until afterward. Real updates run behind the existing list with controls and reward loading left alone; unchanged results cause no redraw. When rows move, the UI anchors to the quest being read using the scroll position at delivery time, clamped to the remaining scroll range. Best-zone counts update while the underlying recommendation set stays fixed; the selected display sort is reapplied. Level-up or manual Refresh resets recommendation ordering and snapshots. Reload/login retains navigation preferences but starts with fresh quest results. Mob tooltips still read current state on hover.
 
 Newly received client reward data can fill in missing rewards while Chain & rewards is open or after pressing Load rewards; this does not recalculate zone suggestions or chain eligibility.
+
+Zone names use the current Questie ZoneDB lookup, with older TrackerUtils and native client area-name fallbacks. Questie 12.19.1 removed the old tracker helper; this no longer leaves Best zones, zone search, quest givers or guide pins with numeric Area labels. OpenMap can remain enabled.
 
 ## Where to go next
 
@@ -180,3 +182,5 @@ Checked 26 November-2 December 2026. No Questie implementation or quest database
 - Version 1.12.4: inspected installed Questie Localization/lookups/lookupZones.lua (continentLookup, zoneCategoryLookup, Forever additions), ZoneDB:GetDungeons() and provider dungeon entrance-area fields, plus Modules/Libs/QuestieMenuBuilder.lua and Modules/Options/QuestieOptionsControls.lua for Forever MenuUtil.CreateContextMenu / CreateRadio. Grouping is cached during the bounded zone-index pass.
 
 - Version 1.14.1: validated against Questie 12.19.1 / QuestieDB 1.1.13 and 6,111 installed quests. Eligibility calls support the changed Questie signature while preserving level/prerequisite locks; the previous 12.18.0 fixture also passed. Onyxia rows are limited to two lines with full details on hover, and guide map clicks keep the panel open.
+
+- Version 1.14.2: use the installed ZoneDB.GetZoneName API with AreaTable IDs and retain older tracker/native naming fallbacks. Regression checks execute the installed naming function with the tracker helper absent, including all five zones from the reported screenshot.

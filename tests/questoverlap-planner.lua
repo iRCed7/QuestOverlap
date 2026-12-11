@@ -471,6 +471,19 @@ Q.tracker={GetZoneNameByID=function(_,area)
     return ({[16591]='Riverglades',[405]='Desolace',[33]='Stranglethorn Vale'})[area]
         or savedTracker:GetZoneNameByID(area)
 end}
+local areaNameReads=0
+if fixture.zoneNameSource then
+    -- Exercise the installed naming API with the removed tracker API absent.
+    -- No client name is supplied, so Questie's real localized lookup is used.
+    setmetatable(localization,{__call=function(_,value) return value end})
+    realZones.GetLocalizedDungeonName=function(_,area)
+        local dungeon=realZones.private.dungeons[area]; return dungeon and dungeon[1]
+    end
+    local nameEnv=setmetatable({ZoneDB=realZones,l10n=localization,
+        C_Map={GetAreaInfo=function() areaNameReads=areaNameReads+1 end}}, {__index=_G})
+    assert(load(fixture.zoneNameSource,'installed zone names','t',nameEnv))()
+    Q.tracker={}
+end
 db.QuestPointers={}
 for id in pairs(fixture.entities.Quest) do if id<1000000 then db.QuestPointers[id]=true end end
 P.records=nil; P.Build()
@@ -482,6 +495,16 @@ same(P.groupNames[8],'Zephras Isle','Forever-exclusive continent retained from p
 same(P.Zone(17847),16591,'Forever Twilight Hollow folds into Riverglades')
 same(P.Zone(16723),16591,'Forever Sunnyglade canonical map fallback')
 check(P.names[16591],'Riverglades available for selection')
+if fixture.zoneNameSource then
+    for area,name in pairs({[616]='Mount Hyjal',[139]='Eastern Plaguelands',[618]='Winterspring',[4]='Blasted Lands',[28]='Western Plaguelands'}) do
+        same(P.names[area],name,'screenshot zone has its real name: '..area)
+    end
+    same(P.FindZones('Winterspring')[1],618,'zone picker search works with current naming API')
+    local beforeNames=areaNameReads
+    P.BuildZones()
+    same(areaNameReads,beforeNames,'revisiting zones reuses the existing name cache')
+    check(Q.Giver(4182):find('Burning Steppes',1,true),'quest giver label uses current zone provider')
+end
 same(P.FindZones('16591')[1],16591,'Riverglades AreaTable ID, not UiMap ID')
 same(P.FindZones('Riverglades')[1],16591,'Riverglades name selection')
 same(P.FindZones('stv')[1],33,'STV shorthand uses provider zone IDs')

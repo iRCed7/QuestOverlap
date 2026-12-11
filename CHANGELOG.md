@@ -2,6 +2,13 @@
 
 Versions before 1.7.0 are historical notes reconstructed from the saved builds. They do not represent earlier commits or downloadable releases in this repository.
 
+## 1.14.2 — Restore zone names after the Questie naming API change
+
+- Replace calls to the removed TrackerUtils:GetZoneNameByID helper with a shared resolver that prefers ZoneDB.GetZoneName. Retain older tracker and native client fallbacks, validate returned names, and pass AreaTable IDs with the correct dot/colon calling conventions.
+- Restore readable zone names in Best zones, the zone picker/search, outside pickups, mob quest-giver details and Onyxia map-pin labels. Reproduce the missing tracker helper and verify Mount Hyjal, Eastern Plaguelands, Winterspring, Blasted Lands and Western Plaguelands from the reported screenshot.
+- Preserve bounded construction and session caching with no new polling, scans or reward requests. OpenMap requires no settings changes; /reload rebuilds cached labels after installing the update.
+- Validation: 799 automated checks against 6,111 installed Forever quests and simulated client state; six Lua 5.1 syntax checks. Execute the installed Questie naming implementation and cover legacy/native fallbacks, failed providers and cache reuse. Live-game/OpenMap rendering remains unverified.
+
 ## 1.14.1 — Compact Onyxia guide and keep it open for map clicks
 
 - Limit each quest to two lines across Pickup route, Attunement, LBRS extras and Winterfall. Reuse quest/book/check icons and the purple XP icon, with level, name, short status and the relevant giver visible. Long text does not wrap; full text remains on hover.

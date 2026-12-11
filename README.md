@@ -15,7 +15,7 @@ A lightweight quest-planning addon powered by the **Forever builds of Questie an
 
 ## Download and install
 
-Download **QuestOverlap-1.14.1.zip** from the [latest release](https://github.com/iRCed7/QuestOverlap/releases/latest), then extract the `QuestOverlap` folder into your Forever client's `Interface/AddOns` directory. Enable **QuestOverlap**, **Questie**, and **QuestieDB**, then restart the game or `/reload` after updating.
+Download **QuestOverlap-1.14.2.zip** from the [latest release](https://github.com/iRCed7/QuestOverlap/releases/latest), then extract the `QuestOverlap` folder into your Forever client's `Interface/AddOns` directory. Enable **QuestOverlap**, **Questie**, and **QuestieDB**, then restart the game or `/reload` after updating.
 
 Use the installable release ZIP, rather than GitHub's automatically generated source-code archive.
 
@@ -29,7 +29,7 @@ For zone planning, choose a zone, then **Outside pickups**. Left-click a quest f
 
 Targets **WoW Forever Interface 16001**, developed against Questie **12.19.1** and QuestieDB **1.1.13**. Quest databases and libraries are supplied by those dependencies and are not bundled here. This is not a generic Classic addon.
 
-The current version passed **781 local automated checks** using the installed Forever database and simulated client state, plus Lua 5.1 syntax validation. Live-client rendering and server reward availability have not been verified by those tests. Missing database/client reward information is displayed explicitly.
+The current version passed **799 local automated checks** using the installed Forever database and simulated client state, plus Lua 5.1 syntax validation. Live-client rendering and server reward availability have not been verified by those tests. Missing database/client reward information is displayed explicitly. Zone labels support the current Questie ZoneDB naming API and older tracker/native fallbacks, including when OpenMap is enabled.
 
 ## Development
 

@@ -128,7 +128,7 @@ local function locations(id, field, purpose, tick)
                     local x, y = coord[1], coord[2]
                     if type(map) == "number" and map > 0 and type(x) == "number" and type(y) == "number"
                         and x >= 0 and x <= 100 and y >= 0 and y <= 100 then
-                        local zone = Q.Call(Q.tracker.GetZoneNameByID, Q.tracker, area) or ("Area " .. area)
+                        local zone = Q.ZoneName(area) or ("Area " .. area)
                         result[#result + 1] = {id = entry, kind = kind == 1 and "npc" or "object", area = area,
                             map = map, x = x, y = y, purpose = purpose,
                             label = (get(entry, "name") or ("Source " .. entry)) .. " - " .. zone}
